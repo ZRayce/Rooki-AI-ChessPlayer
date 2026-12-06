@@ -1,6 +1,15 @@
-# Rooki.exe — v0.3 Vision Foundation
+# Rooki.exe — v0.3.2 Board Geometry & Orientation
 
 Rooki is a beginner-style chess streamer prototype for Windows 11. Stockfish remains a *post-game coach*, not the live move chooser.
+
+## What v0.3.2 adds
+
+- Converts all 64 selected screen cells into algebraic chess-square coordinates.
+- Supports both `white-bottom` and `black-bottom` board orientations.
+- Labels each square live in the preview; press **O** to flip the coordinate overlay.
+- Adds reusable square-cropping and screen/chess coordinate mapping helpers.
+
+This is the geometry/orientation foundation, not yet automatic piece-type recognition. The current overlay orientation is selected manually with **O**; automatic color/side inference and piece recognition are the next step.
 
 ## What v0.3.1 adds
 
@@ -36,6 +45,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 5. Check that the green grid aligns with the squares.
 
 Controls:
+- **O** — toggle coordinate orientation between White-at-bottom and Black-at-bottom.
 - **Q** or **ESC** — close the preview.
 - **R** — clear the board selection.
 - **S** — save the current screen to `data\\rooki-screen-capture.png`.
@@ -65,7 +75,7 @@ python -m rooki
 
 ## Next v0.3 steps
 
-1. Recognize board orientation, pieces, and whose turn it is.
+1. Add automatic piece recognition and infer board orientation / whose turn from the observed position.
 2. Synchronize the recognized position with python-chess.
 3. Add guarded mouse control with explicit pause/stop and move verification.
 4. Add wake-word ("Hey Rooki") and F2 push-to-talk voice input.
