@@ -6,6 +6,7 @@ so the preview can overlap the browser without hiding the captured pixels.
 from __future__ import annotations
 
 import argparse
+from queue import SimpleQueue
 import ctypes
 from ctypes import wintypes
 from pathlib import Path
@@ -240,7 +241,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                      auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json"),
                      floating_controls: bool = False, hide_preview: bool = False,
                      orientation: str = "white-bottom", bootstrap_start: bool = False,
-                     voice_enabled: bool = False) -> bool:
+                     voice_enabled: bool = False, voice_listen: bool = False,
+                     voice_model: Path = Path("data/vosk-model-small-en-us-0.15")) -> bool:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
@@ -268,9 +270,20 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     from .personality import RookiPersonality
     personality = RookiPersonality()
     speech = None
-    if voice_enabled:
+    if voice_enabled or voice_listen:
         from .voice import SpeechOutput
         speech = SpeechOutput()
+    voice_commands: SimpleQueue = SimpleQueue()
+    voice_stop = threading.Event()
+    voice_thread = None
+    if voice_listen:
+        from .voice import VoskVoiceListener
+        listener = VoskVoiceListener(voice_model, voice_commands.put)
+        voice_thread = threading.Thread(
+            target=listener.run, args=(voice_stop,), name="rooki-voice-listener", daemon=True
+        )
+        voice_thread.start()
+
     def announce(line: str) -> None:
         print("ROOKI:", line, flush=True)
         if speech is not None:
@@ -412,6 +425,32 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         delay_ms = max(1, round(1000 / fps))
         last_panel_update = 0.0
         while True:
+            if voice_listen:
+                while not voice_commands.empty():
+                    voice_command = voice_commands.get()
+                    if voice_command.name == "pause":
+                        auto_paused = True
+                        selector.mouse_armed = False
+                        selector.message = "Paused by voice command"
+                        announce("Okay, pausing. Say resume when you're ready.")
+                    elif voice_command.name == "resume":
+                        if game_started and not board_tracker.desynchronized and expected_position_key is None:
+                            auto_paused = False
+                            selector.message = "Resumed by voice command"
+                            announce("We're back. Let's play!")
+                        else:
+                            announce("I can't resume until the board is verified and the game is started.")
+                    elif voice_command.name == "status":
+                        turn_name = "White" if current_board is None or current_board.turn == chess.WHITE else "Black"
+                        announce(f"I'm {('paused' if auto_paused else 'active')}. The board is "
+                                 f"{'verified' if current_board is not None else 'not verified yet'}, "
+                                 f"and it's {turn_name}'s turn.")
+                    elif voice_command.name == "help":
+                        announce("You can say pause, resume, status, or say I am white or I am black.")
+                    elif voice_command.name == "set_color" and voice_command.value:
+                        play_as = voice_command.value
+                        selector.message = f"Rooki seat changed to {play_as}"
+                        announce(f"Got it. I'll play {play_as}.")
             if controls is not None:
                 stop_requested = False
                 for command in controls.drain_commands():
@@ -762,6 +801,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 selector.message = "The selected browser window was closed"
                 break
     finally:
+        if voice_listen:
+            voice_stop.set()
+            if voice_thread is not None:
+                voice_thread.join(timeout=2)
         if speech is not None:
             speech.close()
         if control is not None:
@@ -815,6 +858,10 @@ def main() -> None:
                         help="Create a theme profile automatically ONLY when the board is at the standard initial position.")
     parser.add_argument("--voice", action="store_true",
                         help='Enable local spoken dialogue (install with: pip install -e ".[voice]").')
+    parser.add_argument("--voice-listen", action="store_true",
+                        help="Enable local wake-word / F2 voice commands using Vosk.")
+    parser.add_argument("--voice-model", type=Path, default=Path("data/vosk-model-small-en-us-0.15"),
+                        help="Extracted Vosk English model directory.")
     parser.add_argument("--play-as", choices=("top", "bottom", "white", "black"), default="top",
                         help="Rooki's seat/color; top is the default because the human is usually bottom.")
     args = parser.parse_args()
@@ -829,6 +876,7 @@ def main() -> None:
             None if args.no_checkpoint else args.checkpoint,
             args.floating_controls, args.hide_preview,
             args.orientation, args.bootstrap_start, args.voice,
+            args.voice_listen, args.voice_model,
         )
 
     if not args.reconnect:
