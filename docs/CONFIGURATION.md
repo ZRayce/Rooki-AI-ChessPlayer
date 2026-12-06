@@ -73,3 +73,14 @@ to explicitly enable the Vosk microphone listener.
 - Never paste tokens into chat, screenshots, issue reports, or commits.
 - The example file contains empty placeholders only.
 - Rotate a token immediately if it is accidentally exposed.
+
+
+## Expressive streamer reactions
+
+Rooki uses deterministic mood tags for excited captures, dramatic checks, smug castling,
+victory, heartbreak, curiosity and shy draws. The local TTS worker changes speaking rate
+slightly for each mood; it does not call a voice API or synthesize a new voice. The OBS
+overlay mirrors the mood with an animated emoji avatar. Blunder commentary is exposed as
+an explicit reaction for a trusted caller to use only after a move has actually been
+identified as a blunder; Rooki does not pretend to detect engine-certified blunders by
+guessing.
