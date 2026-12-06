@@ -21,6 +21,14 @@ class BoardRegion:
         if not 0.85 <= self.width / self.height <= 1.15:
             raise ValueError("Chessboard region must be roughly square.")
 
+    @property
+    def right(self) -> int:
+        return self.left + self.width
+
+    @property
+    def bottom(self) -> int:
+        return self.top + self.height
+
     def square_rect(self, col: int, row: int) -> tuple[int, int, int, int]:
         """Return (left, top, right, bottom) for image row/column 0..7."""
         if not (0 <= col < 8 and 0 <= row < 8):
