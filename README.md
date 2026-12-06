@@ -77,6 +77,8 @@ Rooki now has an API adapter for a dedicated Lichess Bot account. It uses Liches
 - Submits UCI moves through the Bot API and avoids duplicate submissions for an unchanged position.
 - Keeps the API token in an environment variable; it is never stored in source code.
 - Uses deterministic Rooki personality lines for game starts, opponent moves, her own moves, and game endings.
+- Archives completed Lichess games in SQLite, runs Stockfish review only after the game, and stores useful lessons.
+- Adjusts her risk tolerance slightly after wins and losses; this changes how random her beginner move policy is, not engine strength.
 
 ### One-time Lichess setup
 
@@ -102,7 +104,7 @@ python -m rooki.lichess_bot --allow-user YourMainAccount --allow-user TrustedFri
 
 Use casual challenge games for testing. Lichess Bot accounts are restricted to challenge games; they cannot enter pools or tournaments. Do not share the token or commit it to Git.
 
-The adapter is an early integration: it does not yet connect game events to Twitch chat, the desktop vision window, or the long-term lesson database. Those are separate pieces still to build and test.
+The adapter now connects voice, Twitch chat, game memory, post-game review, and personality dialogue. It does not yet control the desktop vision window or a Live2D/VTube Studio avatar; those remain separate integration work.
 
 # Rooki.exe — v0.5 Guarded Mouse Move Control
 
