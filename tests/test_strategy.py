@@ -53,6 +53,29 @@ class StrategicBrainTests(unittest.TestCase):
         self.assertTrue(evaluated_check_states)
         self.assertFalse(any(evaluated_check_states))
 
+    def test_analyze_best_move_without_mutating_board(self):
+        board = chess.Board("7k/8/8/4q3/8/8/8/K3R3 w - - 0 1")
+        before = board.fen()
+        result = StrategicBrain(depth=2).analyze_move(board, chess.Move.from_uci("e1e5"))
+        self.assertEqual(result.severity, "best")
+        self.assertEqual(result.played_move_uci, "e1e5")
+        self.assertEqual(result.best_move_uci, "e1e5")
+        self.assertEqual(result.centipawn_loss, 0)
+        self.assertEqual(board.fen(), before)
+
+    def test_analyze_move_rejects_illegal_move(self):
+        board = chess.Board()
+        with self.assertRaises(ValueError):
+            StrategicBrain(depth=1).analyze_move(board, chess.Move.from_uci("e2e5"))
+
+    def test_analyze_move_validates_threshold_order(self):
+        board = chess.Board()
+        with self.assertRaises(ValueError):
+            StrategicBrain(depth=1).analyze_move(
+                board, chess.Move.from_uci("e2e4"),
+                inaccuracy_cp=200, mistake_cp=100, blunder_cp=300,
+            )
+
     def test_rejects_unbounded_search_depth(self):
         with self.assertRaises(ValueError):
             StrategicBrain(depth=5)
