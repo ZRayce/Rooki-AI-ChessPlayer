@@ -189,7 +189,7 @@ class LichessBotAdapter:
         self.allow_users = {name.casefold() for name in allow_users}
         self.memory = memory or RookiMemory()
         self.player = player or AutonomousPlayer(BeginnerBrain(memory=self.memory))
-        self.personality = personality or RookiPersonality()
+        self.personality = personality or RookiPersonality(memory=self.memory)
         self.on_message = on_message
         self.voice_model = Path(voice_model) if voice_model else None
         self._paused = threading.Event()
