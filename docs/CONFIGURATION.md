@@ -57,7 +57,7 @@ with a 120-token output cap. These are configuration defaults only; no LLM provi
 until a future model adapter is explicitly implemented and enabled. Temperature controls
 randomness, not voice pitch or TTS sound.
 
-## Screen-first practice play
+## Screen-first practice play (v1.2)
 
 The primary gameplay path uses the selected browser window, calibrated piece recognition and guarded local mouse control. It does not need Lichess or Chess.com API credentials.
 
@@ -66,7 +66,7 @@ python -m rooki.diagnostics
 python -m rooki.vision --samples data/piece_samples.json --auto-play --play-as top
 ```
 
-Complete one-time board selection and theme calibration as described in the README before enabling auto-play. The top seat is Rooki by default when the human is at the bottom. Press `P` to pause, `U` to resume, `T` to re-sync, and `Q` to quit. Use only practice/analysis boards where automation is permitted; never automate rated human games.
+Rooki attempts conservative automatic board localization first; drag a board rectangle manually if needed. Calibrate each piece theme, then combine profiles by repeating `--samples data/theme-a.json --samples data/theme-b.json`. The default strategy uses a small alpha-beta search; Stockfish remains the stronger post-game coach. Session checkpoints are written to `data/rooki_session.json` unless disabled with `--no-checkpoint`. The stale-frame watchdog pauses controls if the captured window stops updating. Promotion uses q/r/b/n keyboard selection where supported by the chess UI and must be visually verified. The top seat is Rooki by default when the human is at the bottom. Press `P` to pause, `U` to resume, `T` to re-sync, and `Q` to quit. Use only practice/analysis boards where automation is permitted; never automate rated human games.
 
 The older optional Lichess adapter remains available separately with `python -m rooki.lichess_bot --overlay`. Omit `--twitch` if Twitch is not configured. Add `--voice-model models\\vosk-model-small-en-us-0.15` to explicitly enable the Vosk microphone listener.
 
@@ -92,3 +92,4 @@ guessing.
 ## Lichess trusted challengers
 
 Run `python -m rooki.lichess_bot --overlay` in a normal terminal. On first launch, Rooki prompts for one or more separate Lichess usernames and stores them in `data/lichess_allowlist.json`. The file is local and ignored by Git. Later launches do not prompt again. Add another trusted account with `--allow-user USERNAME`; the new account is merged into the saved list. Use `--allowlist-file PATH` to choose a different local file. If the saved file is missing or invalid, Rooki fails closed rather than accepting challenges from everyone.
+\n\nRun `python -m rooki.stream_smoke` for an offline end-to-end check of legal move planning, personality output, the local OBS overlay, and checkpoint restore. It does not contact Twitch or a chess website.\n
