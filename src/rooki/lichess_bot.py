@@ -25,6 +25,7 @@ from .archive import archive_game
 from .brain import BeginnerBrain
 from .memory import RookiMemory
 from .personality import RookiPersonality
+from .guardrails import challenge_decision, move_submission_decision
 
 
 class LichessAPIError(RuntimeError):
@@ -322,6 +323,10 @@ class LichessBotAdapter:
                 return
             if (board.fen(), board.turn) != current_key:
                 continue
+            decision = move_submission_decision(board, plan, player_color)
+            if not decision.allowed:
+                self._say(f"I stopped before moving: {decision.reason}.")
+                continue
             self.api.make_move(game_id, plan.uci)
             last_planned_position = current_key
             last_own_move = plan.uci
@@ -350,9 +355,10 @@ class LichessBotAdapter:
                 challenger = (challenge.get("challenger") or {}).get("id", "").casefold()
                 if not challenge_id:
                     continue
-                if challenger not in self.allow_users or not self._casual_standard_challenge(challenge):
+                decision = challenge_decision(challenge, self.allow_users)
+                if not decision.allowed:
                     self.api.decline_challenge(challenge_id)
-                    self.on_message(f"Declined challenge {challenge_id} (not allow-listed or not eligible).")
+                    self.on_message(f"Declined challenge {challenge_id}: {decision.reason}.")
                     continue
                 self.api.accept_challenge(challenge_id)
                 pending_challenger = challenger
