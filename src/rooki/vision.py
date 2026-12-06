@@ -350,6 +350,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     try:
         control = capture.start_free_threaded()
         delay_ms = max(1, round(1000 / fps))
+        last_panel_update = 0.0
         while True:
             if controls is not None:
                 stop_requested = False
@@ -583,6 +584,13 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 if preview_visible:
                     cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation,
                                                          latest_predictions, legal_targets))
+
+            if controls is not None and time.monotonic() - last_panel_update >= 0.5:
+                panel_status = position_message if current_board is not None else selector.message
+                if auto_paused:
+                    panel_status = "Paused • " + panel_status
+                controls.set_status(panel_status)
+                last_panel_update = time.monotonic()
 
             key = cv2.waitKey(delay_ms if preview_visible else 1) & 0xFF
             if key in (ord("q"), 27):
