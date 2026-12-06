@@ -177,6 +177,34 @@ def create_start_position_profile(
     import chess
 
     initial = chess.Board()
+    mapped_crops = list(mapped_crops)
+    # Bootstrap is only valid for the untouched initial position. Reject an
+    # obvious moved-piece layout instead of silently teaching the classifier
+    # that a piece on e4 (for example) is an empty square.
+    expected_occupied: list[float] = []
+    expected_empty: list[float] = []
+    for square, image in mapped_crops:
+        if square not in chess.SQUARE_NAMES:
+            continue
+        h, w = image.shape[:2]
+        inner = image[int(h * 0.14):int(h * 0.86), int(w * 0.14):int(w * 0.86)]
+        if inner.size == 0:
+            continue
+        gray = cv2.cvtColor(inner, cv2.COLOR_BGR2GRAY) if inner.ndim == 3 else inner
+        gray = cv2.resize(gray, (48, 48), interpolation=cv2.INTER_AREA)
+        edges = cv2.Canny(gray, 55, 135)
+        edge_density = float(np.count_nonzero(edges)) / float(edges.size)
+        target = expected_occupied if initial.piece_at(chess.parse_square(square)) else expected_empty
+        target.append(edge_density)
+    if len(expected_occupied) == 32 and len(expected_empty) == 32:
+        occupied_median = float(np.median(expected_occupied))
+        empty_median = float(np.median(expected_empty))
+        if occupied_median < max(0.008, empty_median * 1.12):
+            raise ValueError(
+                "The board does not look like a verified starting position. "
+                "Start a fresh game before using --bootstrap-start, or load a calibrated samples file."
+            )
+
     samples: list[tuple[str, np.ndarray]] = []
     encoded_samples: list[dict[str, str]] = []
     seen: set[str] = set()

@@ -29,7 +29,7 @@ persistent memory, and a local OBS overlay.
    Click examples of every piece and empty squares, then press the matching label key:
    `.` empty, lowercase letters black, uppercase letters white. The calibrator reports
    per-symbol sample counts and missing labels as you go; aim for at least three varied
-   examples per symbol across the current theme, then press **Q** to save.
+   examples per symbol across the current theme, then press **ESC** to save.
 6. Start autonomous screen play on a permitted local practice/analysis board:
 
    ```powershell
@@ -41,6 +41,28 @@ persistent memory, and a local OBS overlay.
    Press **P** to pause, **U** to resume, **T** to reset/re-sync, and **Q** to quit.
    The first observed position defaults to White to move; use `--turn black` if
    the board is already at a position where Black is to move. Use `--no-auto-detect`\n   to disable automatic localization. Repeat `--samples` to combine multiple theme profiles,\n   for example `--samples data/theme-a.json --samples data/theme-b.json`.\n   Rooki checkpoints the recognized practice position to `data/rooki_session.json`;\n   stale screen capture pauses mouse/auto-play controls. Promotion selection sends the\n   corresponding q/r/b/n key and still requires visual move verification.
+
+## Live voice and personality
+
+Install the optional local voice dependencies:
+
+```powershell
+pip install -e ".[voice]"
+```
+
+Start Rooki with spoken commentary:
+
+```powershell
+python -m rooki.vision --window-title "Brave" --floating-controls --hide-preview --samples data/piece_samples.json --auto-play --play-as top --voice
+```
+
+Add offline voice commands with `--voice-listen` and an extracted Vosk English model:
+
+```powershell
+python -m rooki.vision --window-title "Brave" --floating-controls --hide-preview --samples data/piece_samples.json --auto-play --play-as top --voice --voice-listen --voice-model data/vosk-model-small-en-us-0.15
+```
+
+Say "Hey Rooki" or press F2, then say pause, resume, status, help, or "I am white/black". Voice input and output run locally. Spoken dialogue reacts to game start and Rooki's moves; mood changes adjust speech pacing. Without `--voice`, personality lines still appear in the terminal.
 
 ## v1.0 voice, personality and memory
 

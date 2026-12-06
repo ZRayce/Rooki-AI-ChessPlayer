@@ -20,6 +20,15 @@ class BeginnerBrain:
         legal = list(board.legal_moves)
         if not legal:
             raise ValueError("No legal moves available")
+        # Personality/randomness must never override a forced mate in one.
+        for move in legal:
+            board.push(move)
+            try:
+                if board.is_checkmate():
+                    return move
+            finally:
+                board.pop()
+
         scored = [(self._score(board, move), move) for move in legal]
         scored.sort(key=lambda x: x[0], reverse=True)
         candidates = scored[:min(6, len(scored))]

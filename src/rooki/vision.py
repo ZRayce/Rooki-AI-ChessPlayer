@@ -6,6 +6,7 @@ so the preview can overlap the browser without hiding the captured pixels.
 from __future__ import annotations
 
 import argparse
+from queue import SimpleQueue
 import ctypes
 from ctypes import wintypes
 from pathlib import Path
@@ -30,8 +31,8 @@ WINDOW_NAME = "Rooki - live window vision"
 
 
 def _validate_region(x: int, y: int, width: int, height: int) -> BoardRegion:
-    if width < 80 or height < 80:
-        raise ValueError("Selection is too small; select the full chessboard.")
+    if width < 320 or height < 320:
+        raise ValueError("Board is too small for reliable piece recognition; select a board at least 320x320 pixels.")
     if not 0.85 <= width / height <= 1.15:
         raise ValueError("The selected board region should be roughly square.")
     return BoardRegion(x, y, width, height)
@@ -87,7 +88,7 @@ class BoardSelector:
             self.drag_start = None
 
 
-def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, predictions=None, destinations=None) -> np.ndarray:
+def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, predictions=None, destinations=None, position_message: str = "") -> np.ndarray:
     preview = frame.copy()
     region = selector.region
     if region is not None:
@@ -165,6 +166,9 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, 
                     (14, 121), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (100, 255, 150), 1, cv2.LINE_AA)
     cv2.putText(preview, "O = flip | M = arm/disarm | P = pause | R = reset | S = save | Q = quit",
                 (14, 97), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (195, 205, 195), 1, cv2.LINE_AA)
+    if position_message:
+        cv2.putText(preview, position_message[:110], (14, 153),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.48, (100, 255, 150), 1, cv2.LINE_AA)
     return preview
 
 
@@ -236,7 +240,9 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                      auto_play: bool = False, play_as: str = "top",
                      auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json"),
                      floating_controls: bool = False, hide_preview: bool = False,
-                     orientation: str = "white-bottom", bootstrap_start: bool = False) -> bool:
+                     orientation: str = "white-bottom", bootstrap_start: bool = False,
+                     voice_enabled: bool = False, voice_listen: bool = False,
+                     voice_model: Path = Path("data/vosk-model-small-en-us-0.15")) -> bool:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
@@ -261,6 +267,30 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         ) from exc
 
     hwnd, selected_title = _choose_window(window_title)
+    from .personality import RookiPersonality
+    personality = RookiPersonality()
+    speech = None
+    if voice_enabled or voice_listen:
+        from .voice import SpeechOutput
+        speech = SpeechOutput()
+    voice_commands: SimpleQueue = SimpleQueue()
+    voice_stop = threading.Event()
+    voice_thread = None
+    if voice_listen:
+        from .voice import VoskVoiceListener
+        listener = VoskVoiceListener(voice_model, voice_commands.put)
+        voice_thread = threading.Thread(
+            target=listener.run, args=(voice_stop,), name="rooki-voice-listener", daemon=True
+        )
+        voice_thread.start()
+
+    def announce(line: str) -> None:
+        print("ROOKI:", line, flush=True)
+        if speech is not None:
+            try:
+                speech.speak(line, personality.mood)
+            except RuntimeError as exc:
+                print(f"Voice output disabled after error: {exc}")
     selector = BoardSelector()
     selector.orientation = orientation
     if isinstance(samples_path, list):
@@ -395,6 +425,32 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         delay_ms = max(1, round(1000 / fps))
         last_panel_update = 0.0
         while True:
+            if voice_listen:
+                while not voice_commands.empty():
+                    voice_command = voice_commands.get()
+                    if voice_command.name == "pause":
+                        auto_paused = True
+                        selector.mouse_armed = False
+                        selector.message = "Paused by voice command"
+                        announce("Okay, pausing. Say resume when you're ready.")
+                    elif voice_command.name == "resume":
+                        if game_started and not board_tracker.desynchronized and expected_position_key is None:
+                            auto_paused = False
+                            selector.message = "Resumed by voice command"
+                            announce("We're back. Let's play!")
+                        else:
+                            announce("I can't resume until the board is verified and the game is started.")
+                    elif voice_command.name == "status":
+                        turn_name = "White" if current_board is None or current_board.turn == chess.WHITE else "Black"
+                        announce(f"I'm {('paused' if auto_paused else 'active')}. The board is "
+                                 f"{'verified' if current_board is not None else 'not verified yet'}, "
+                                 f"and it's {turn_name}'s turn.")
+                    elif voice_command.name == "help":
+                        announce("You can say pause, resume, status, or say I am white or I am black.")
+                    elif voice_command.name == "set_color" and voice_command.value:
+                        play_as = voice_command.value
+                        selector.message = f"Rooki seat changed to {play_as}"
+                        announce(f"Got it. I'll play {play_as}.")
             if controls is not None:
                 stop_requested = False
                 for command in controls.drain_commands():
@@ -408,6 +464,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             auto_paused = False
                             selector.mouse_armed = False
                             selector.message = f"GAME STARTED - Rooki is playing as {play_as}"
+                            announce(personality.game_start())
                     elif command == "stop":
                         selector.message = "Stopped from floating controls"
                         stop_requested = True
@@ -518,7 +575,16 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             raise ValueError("Uncertain squares: " + ", ".join(uncertain[:12]))
                         symbols = {sq: pred.label for sq, pred in latest_predictions.items()}
                         board = board_from_recognition(symbols, turn=turn)
+                        previous_trusted = board_tracker.board
                         stable_board = board_tracker.observe(board)
+                        if (game_started and previous_trusted is not None
+                                and stable_board is not None
+                                and previous_trusted.board_fen() != stable_board.board_fen()
+                                and stable_board.move_stack):
+                            last_move = stable_board.peek()
+                            bot_color = color_for_seat(play_as, orientation)
+                            if previous_trusted.turn != bot_color:
+                                announce(personality.opponent_move(previous_trusted.san(last_move)))
                         current_board = stable_board
                         if stable_board is None:
                             selector.mouse_armed = False
@@ -610,6 +676,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             move = mouse_controller.execute_uci(
                                 current_board, plan.uci, selector.region, orientation
                             )
+                            announce(personality.own_move(current_board, move))
                             expected = current_board.copy()
                             expected.push(move)
                             expected_position_key = position_key(expected)
@@ -663,12 +730,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         except Exception as exc:
                             selector.mouse_armed = False
                             selector.message = f"Move cancelled: {exc}"
-                if latest_predictions is not None:
-                    cv2.putText(frame, position_message, (14, 153), cv2.FONT_HERSHEY_SIMPLEX,
-                                0.48, (100, 255, 150), 1, cv2.LINE_AA)
                 if preview_visible:
                     cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation,
-                                                         latest_predictions, legal_targets))
+                                                         latest_predictions, legal_targets,
+                                                         position_message))
 
             if controls is not None and time.monotonic() - last_panel_update >= 0.5:
                 ready_to_start = bool(
@@ -679,7 +744,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 if ready_to_start:
                     panel_status = "Board verified • ready to start"
                 else:
-                    panel_status = position_message if current_board is not None else selector.message
+                    panel_status = position_message if recognizer is not None else selector.message
                 if selector.selected_square and legal_targets:
                     panel_status = "Legal from " + selector.selected_square + ": " + ", ".join(legal_targets)
                 if auto_paused:
@@ -745,6 +810,12 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 selector.message = "The selected browser window was closed"
                 break
     finally:
+        if voice_listen:
+            voice_stop.set()
+            if voice_thread is not None:
+                voice_thread.join(timeout=2)
+        if speech is not None:
+            speech.close()
         if control is not None:
             control.stop()
             control.wait()
@@ -794,6 +865,12 @@ def main() -> None:
                         default="white-bottom", help="Orientation of the visible board.")
     parser.add_argument("--bootstrap-start", action="store_true",
                         help="Create a theme profile automatically ONLY when the board is at the standard initial position.")
+    parser.add_argument("--voice", action="store_true",
+                        help='Enable local spoken dialogue (install with: pip install -e ".[voice]").')
+    parser.add_argument("--voice-listen", action="store_true",
+                        help="Enable local wake-word / F2 voice commands using Vosk.")
+    parser.add_argument("--voice-model", type=Path, default=Path("data/vosk-model-small-en-us-0.15"),
+                        help="Extracted Vosk English model directory.")
     parser.add_argument("--play-as", choices=("top", "bottom", "white", "black"), default="top",
                         help="Rooki's seat/color; top is the default because the human is usually bottom.")
     args = parser.parse_args()
@@ -807,7 +884,8 @@ def main() -> None:
             not args.no_auto_detect,
             None if args.no_checkpoint else args.checkpoint,
             args.floating_controls, args.hide_preview,
-            args.orientation, args.bootstrap_start,
+            args.orientation, args.bootstrap_start, args.voice,
+            args.voice_listen, args.voice_model,
         )
 
     if not args.reconnect:

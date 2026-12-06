@@ -3,7 +3,7 @@
 Example:
   python -m rooki.calibrate --image data/rooki-window-capture.png --left 200 --top 100 --size 640
 Click a square, then press its label key. Repeat across screenshots/positions
-for better coverage. Labels: . empty, lowercase black, uppercase white; press Q to save.
+for better coverage. Labels: . empty, lowercase black, uppercase white; press ESC to save.
 """
 from __future__ import annotations
 
@@ -30,13 +30,13 @@ def main() -> None:
     if frame is None:
         raise SystemExit(f"Could not read image: {args.image}")
     if (
-        args.size < 160
+        args.size < 320
         or args.left < 0
         or args.top < 0
         or args.left + args.size > frame.shape[1]
         or args.top + args.size > frame.shape[0]
     ):
-        raise SystemExit("Board rectangle is outside the image or too small.")
+        raise SystemExit("Board rectangle is outside the image or smaller than 320 pixels. ")
 
     samples = []
     if args.output.exists():
@@ -55,7 +55,7 @@ def main() -> None:
     cv2.setMouseCallback(window, mouse)
     print("Click a square, then press its label key (no Enter needed).")
     print(LABEL_HELP)
-    print("Use several examples of every piece and empty squares. Press Q to save.")
+    print("Use several examples of every piece and empty squares. Press ESC to save; lowercase q labels a black queen.")
     def print_coverage() -> None:
         counts = {label: 0 for label in ".pnbrqkPNBRQK"}
         for item in samples:
@@ -91,7 +91,7 @@ def main() -> None:
                 )
             cv2.imshow(window, board)
             key = cv2.waitKey(30) & 0xFF
-            if key in (ord("q"), 27):
+            if key == 27:
                 break
             if selected is not None and key in [ord(c) for c in ".pnbrqkPNBRQK"]:
                 label = chr(key)
