@@ -14,6 +14,14 @@ class PieceColorRecognitionTests(unittest.TestCase):
         cv2.circle(image, (40, 40), 12, (piece_value, piece_value, piece_value), -1)
         return image
 
+    def test_sample_counts_include_zero_count_symbols(self):
+        recognizer = PieceRecognizer([("P", self.sample(245)), ("P", self.sample(230)),
+                                      ("p", self.sample(12))])
+        self.assertEqual(recognizer.sample_counts["P"], 2)
+        self.assertEqual(recognizer.sample_counts["p"], 1)
+        self.assertEqual(recognizer.sample_counts["."], 0)
+        self.assertEqual(len(recognizer.sample_counts), 13)
+
     def test_incomplete_calibration_reports_missing_symbols(self):
         recognizer = PieceRecognizer([("P", self.sample(245)), ("p", self.sample(12))])
         self.assertIn(".", recognizer.missing_labels)
