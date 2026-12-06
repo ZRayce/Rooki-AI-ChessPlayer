@@ -40,13 +40,24 @@ class BoardSelector:
         self.message = "Click and drag around the full 8x8 board"
         self.selected_square: str | None = None
         self.orientation = "white-bottom"
+        self.legal_targets: list[str] = []
+        self.requested_move: tuple[str, str] | None = None
+        self.mouse_armed = False
 
     def on_mouse(self, event: int, x: int, y: int, _flags: int, _param: object) -> None:
         if event == cv2.EVENT_LBUTTONDOWN:
             if self.region is not None and self.region.left <= x < self.region.right and self.region.top <= y < self.region.bottom:
                 col = min(7, int((x - self.region.left) * 8 / self.region.width))
                 row = min(7, int((y - self.region.top) * 8 / self.region.height))
-                self.selected_square = screen_square_to_chess(col, row, self.orientation)
+                clicked_square = screen_square_to_chess(col, row, self.orientation)
+                if self.selected_square and clicked_square in self.legal_targets:
+                    if self.mouse_armed:
+                        self.requested_move = (self.selected_square, clicked_square)
+                        self.message = f"Move queued: {self.selected_square}-{clicked_square}"
+                    else:
+                        self.message = "Legal destination - press M to arm mouse, then click it again"
+                    return
+                self.selected_square = clicked_square
                 self.message = f"Selected {self.selected_square}"
                 return
             self.drag_start = (x, y)
@@ -129,7 +140,7 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, 
         confident = sum(1 for item in predictions.values() if item.accepted)
         cv2.putText(preview, f"RECOGNITION: {confident}/64 confident | click a piece to show legal destinations",
                     (14, 121), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (100, 255, 150), 1, cv2.LINE_AA)
-    cv2.putText(preview, "O = flip   |   R = clear selection   |   S = save screenshot   |   Q / ESC = quit",
+    cv2.putText(preview, "O = flip | M = arm/disarm | P = pause | R = reset | S = save | Q = quit",
                 (14, 97), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (195, 205, 195), 1, cv2.LINE_AA)
     return preview
 
@@ -198,7 +209,7 @@ def _choose_window(window_title: str | None) -> tuple[int, str]:
 
 def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                      window_title: str | None = None, samples_path: Path | None = None,
-                     turn: str = "white") -> None:
+                     turn: str = "white", enable_mouse: bool = False) -> None:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
@@ -221,6 +232,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     legal_targets: list[str] = []
     last_recognition = 0.0
     position_message = "Recognition off - calibrate a piece set first"
+    current_board = None
+    mouse_controller = None
+    expected_board_fen = None
+    expected_verify_after = 0.0
     screenshot_path = screenshot or Path("data") / "rooki-window-capture.png"
     latest: dict[str, np.ndarray | None] = {"frame": None}
     frame_lock = threading.Lock()
@@ -257,7 +272,11 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     print("O = flip | R = clear selection | S = save screenshot | Q/ESC = quit.")
     if recognizer:
         print(f"Loaded {len(recognizer.samples)} piece samples; side to move: {turn}.")
-        print("Click a board square to show legal destination squares.")
+        print("Click a piece to show legal destinations.")
+        if enable_mouse:
+            print("Mouse control available but DISARMED. Press M to arm; press P to disarm.")
+        else:
+            print("Mouse control disabled. Restart with --enable-mouse to allow moves.")
     else:
         print("Recognition disabled. Create samples with: python -m rooki.calibrate --image data\\rooki-window-capture.png --left X --top Y --size N")
     print("Keep the browser restored (not minimized).")
@@ -291,12 +310,65 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             raise ValueError("Uncertain squares: " + ", ".join(uncertain[:12]))
                         symbols = {sq: pred.label for sq, pred in latest_predictions.items()}
                         board = board_from_recognition(symbols, turn=turn)
+                        current_board = board
                         legal_targets = legal_destinations(board, selector.selected_square) if selector.selected_square else []
-                        position_message = f"Valid position | {len(symbols)} confident squares"
+                        selector.legal_targets = legal_targets
+                        if expected_board_fen is not None and time.monotonic() >= expected_verify_after:
+                            if board.board_fen() == expected_board_fen:
+                                position_message = "MOVE VERIFIED - board updated successfully"
+                                selector.message = position_message
+                                expected_board_fen = None
+                            else:
+                                position_message = "MOVE NOT VERIFIED - check board; mouse disarmed"
+                                selector.message = position_message
+                                selector.mouse_armed = False
+                                expected_board_fen = None
+                        else:
+                            position_message = f"Valid position | {len(symbols)} confident squares"
                     except ValueError as exc:
+                        current_board = None
                         legal_targets = []
+                        selector.legal_targets = []
                         position_message = f"Position uncertain: {exc}"
                     last_recognition = time.monotonic()
+
+                if selector.requested_move is not None:
+                    source, destination = selector.requested_move
+                    selector.requested_move = None
+                    if not enable_mouse:
+                        selector.message = "Mouse control is disabled; restart with --enable-mouse"
+                    elif not selector.mouse_armed:
+                        selector.message = "Mouse is disarmed - press M before choosing a destination"
+                    elif current_board is None or selector.region is None:
+                        selector.message = "Cannot move: waiting for a valid recognized board"
+                    else:
+                        try:
+                            if mouse_controller is None:
+                                from .mouse_control import WindowMouseController
+                                mouse_controller = WindowMouseController(
+                                    hwnd, frame.shape[1], frame.shape[0]
+                                )
+                            import chess
+                            uci = f"{source}{destination}"
+                            move = mouse_controller.execute_uci(
+                                current_board, uci, selector.region, orientation
+                            )
+                            expected = current_board.copy()
+                            expected.push(move)
+                            expected_board_fen = expected.board_fen()
+                            expected_verify_after = time.monotonic() + 1.25
+                            turn = "black" if turn == "white" else "white"
+                            current_board = None
+                            latest_predictions = None
+                            legal_targets = []
+                            selector.legal_targets = []
+                            selector.selected_square = None
+                            selector.mouse_armed = False
+                            last_recognition = 0.0
+                            selector.message = f"Sent {uci}; checking that the board updated"
+                        except (RuntimeError, ValueError) as exc:
+                            selector.mouse_armed = False
+                            selector.message = f"Move cancelled: {exc}"
                 if latest_predictions is not None:
                     cv2.putText(frame, position_message, (14, 153), cv2.FONT_HERSHEY_SIMPLEX,
                                 0.48, (100, 255, 150), 1, cv2.LINE_AA)
@@ -319,6 +391,13 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 legal_targets = []
                 selector.drag_start = selector.drag_end = None
                 selector.message = "Selection cleared - drag around the full 8x8 board"
+            elif key == ord("m") and enable_mouse:
+                selector.mouse_armed = not selector.mouse_armed
+                selector.message = "MOUSE ARMED - click a legal destination" if selector.mouse_armed else "Mouse disarmed"
+            elif key == ord("p"):
+                selector.mouse_armed = False
+                selector.requested_move = None
+                selector.message = "PAUSED - mouse disarmed"
             elif key == ord("s"):
                 if frame is None:
                     selector.message = "No browser frame available yet"
@@ -359,8 +438,10 @@ def main() -> None:
     parser.add_argument("--samples", type=Path, help="Calibration JSON created by rooki.calibrate.")
     parser.add_argument("--turn", choices=("white", "black"), default="white",
                         help="Side to move in the visible position.")
+    parser.add_argument("--enable-mouse", action="store_true",
+                        help="Enable guarded mouse moves (still disarmed until M is pressed).")
     args = parser.parse_args()
-    run_live_preview(args.fps, args.screenshot, args.window_title, args.samples, args.turn)
+    run_live_preview(args.fps, args.screenshot, args.window_title, args.samples, args.turn, args.enable_mouse)
 
 
 if __name__ == "__main__":
