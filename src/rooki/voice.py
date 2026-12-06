@@ -1,13 +1,14 @@
-"""Offline wake-word and push-to-talk voice commands for Rooki."""
+"""Offline wake-word, push-to-talk and local Windows speech output for Rooki."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import queue
 import re
 import threading
-from typing import Callable
+from typing import Callable, Iterable
 
 
 @dataclass(frozen=True)
@@ -27,11 +28,11 @@ def parse_command(transcript: str) -> VoiceCommand | None:
     if not text:
         return None
 
-    if re.search(r"\b(?:don't|do not|never|no need to)\s+(?:pause|stop|resume|continue)\b", text):
+    if re.search(r"\\b(?:don't|do not|never|no need to)\\s+(?:pause|stop|resume|continue)\\b", text):
         return None
 
-    pause = re.search(r"\b(pause|stop moving|hold on|wait a second)\b", text)
-    resume = re.search(r"\b(resume|continue|unpause|go ahead)\b", text)
+    pause = re.search(r"\\b(pause|stop moving|hold on|wait a second)\\b", text)
+    resume = re.search(r"\\b(resume|continue|unpause|go ahead)\\b", text)
     if pause and resume:
         return None
     if pause:
@@ -39,15 +40,15 @@ def parse_command(transcript: str) -> VoiceCommand | None:
     if resume:
         return VoiceCommand("resume", transcript=transcript)
 
-    if re.search(r"\b(status|how are you|whose turn|what is happening)\b", text):
+    if re.search(r"\\b(status|how are you|whose turn|what is happening)\\b", text):
         return VoiceCommand("status", transcript=transcript)
-    if re.search(r"\b(help|what can you do)\b", text):
+    if re.search(r"\\b(help|what can you do)\\b", text):
         return VoiceCommand("help", transcript=transcript)
 
-    match = re.search(r"\b(?:you're|you are|play as|be)\s+(white|black)\b", text)
+    match = re.search(r"\\b(?:you're|you are|play as|be)\\s+(white|black)\\b", text)
     if match:
         return VoiceCommand("set_color", match.group(1), transcript)
-    match = re.search(r"\b(?:i'm|i am)\s+(white|black)\b", text)
+    match = re.search(r"\\b(?:i'm|i am)\\s+(white|black)\\b", text)
     if match:
         human_color = match.group(1)
         rooki_color = "black" if human_color == "white" else "white"
@@ -55,33 +56,72 @@ def parse_command(transcript: str) -> VoiceCommand | None:
     return None
 
 
-class SpeechOutput:
-    """Thread-safe offline TTS wrapper using a dedicated pyttsx3 worker."""
+_FEMALE_VOICE_HINTS = (
+    "zira", "aria", "jenny", "hazel", "samantha", "victoria",
+    "female", "woman", "eva", "susan", "karen",
+)
 
-    def __init__(self, rate: int = 178, volume: float = 0.9) -> None:
+
+def choose_streamer_voice(voices: Iterable[object], preferred: str | None = None):
+    """Choose an installed feminine-sounding system voice without cloud services.
+
+    An explicit ROOKI_TTS_VOICE substring takes priority. Otherwise prefer common
+    feminine Windows/SAPI voices, then fall back to the system default.
+    """
+    available = list(voices)
+    if preferred:
+        wanted = preferred.casefold()
+        for voice in available:
+            identity = f"{getattr(voice, 'id', '')} {getattr(voice, 'name', '')}".casefold()
+            if wanted in identity:
+                return voice
+
+    for hint in _FEMALE_VOICE_HINTS:
+        for voice in available:
+            identity = f"{getattr(voice, 'id', '')} {getattr(voice, 'name', '')}".casefold()
+            if hint in identity:
+                return voice
+    return available[0] if available else None
+
+
+class SpeechOutput:
+    """Thread-safe, fully local TTS using an installed Windows/system voice."""
+
+    def __init__(self, rate: int | None = None, volume: float | None = None,
+                 voice: str | None = None) -> None:
         try:
-            import pyttsx3  # noqa: F401
+            import pyttsx3
         except ImportError as exc:
             raise RuntimeError('Install voice support with: pip install -e ".[voice]"') from exc
-        self.rate = rate
-        self.volume = max(0.0, min(1.0, volume))
+
+        # A lively but still understandable streamer pace; all settings are local.
+        self.rate = int(rate if rate is not None else os.getenv("ROOKI_TTS_RATE", "188"))
+        self.volume = max(0.0, min(1.0, float(
+            volume if volume is not None else os.getenv("ROOKI_TTS_VOLUME", "0.95")
+        )))
+        preferred = voice if voice is not None else os.getenv("ROOKI_TTS_VOICE", "").strip()
         self._queue: queue.Queue[str | None] = queue.Queue()
         self._ready = threading.Event()
         self._error: Exception | None = None
         self._closed = False
-        self._thread = threading.Thread(target=self._worker, daemon=True)
+        self._thread = threading.Thread(
+            target=self._worker, args=(pyttsx3, preferred), daemon=True
+        )
         self._thread.start()
         if not self._ready.wait(timeout=10):
             raise RuntimeError("The local speech engine did not initialize in time.")
         if self._error is not None:
             raise RuntimeError(f"Could not initialize local speech: {self._error}") from self._error
 
-    def _worker(self) -> None:
+    def _worker(self, pyttsx3, preferred: str) -> None:
         try:
-            import pyttsx3
             engine = pyttsx3.init()
             engine.setProperty("rate", self.rate)
             engine.setProperty("volume", self.volume)
+            selected = choose_streamer_voice(engine.getProperty("voices") or [], preferred)
+            if selected is not None:
+                engine.setProperty("voice", selected.id)
+            self.voice_name = getattr(selected, "name", "system default")
             self._ready.set()
             while True:
                 text = self._queue.get()
@@ -89,6 +129,7 @@ class SpeechOutput:
                     break
                 engine.say(text)
                 engine.runAndWait()
+            engine.stop()
         except Exception as exc:
             self._error = exc
             self._ready.set()
