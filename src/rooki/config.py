@@ -46,8 +46,7 @@ def load_env_file(path: str | Path = ".env", *, override: bool = False) -> list[
     return loaded
 
 
-# Load before defining constants: review.py and memory.py import these values
-# during startup, so loading only inside a CLI main() would be too late.
+# Load before defining constants: imported settings are available at startup.
 load_env_file()
 
 DATA_DIR = Path("data")
@@ -55,3 +54,19 @@ DB_PATH = DATA_DIR / "rooki_memory.sqlite3"
 PGN_DIR = DATA_DIR / "games"
 STOCKFISH_PATH = os.getenv("STOCKFISH_PATH", "").strip()
 REVIEW_DEPTH = int(os.getenv("ROOKI_REVIEW_DEPTH", "12"))
+
+# LLM calls are deliberately opt-in. Current personality dialogue is deterministic
+# and does not call an LLM; this is the conservative baseline for a future chat brain.
+LLM_ENABLED = os.getenv("ROOKI_LLM_ENABLED", "false").strip().casefold() in {"1", "true", "yes", "on"}
+try:
+    LLM_TEMPERATURE = max(0.0, min(1.2, float(os.getenv("ROOKI_LLM_TEMPERATURE", "0.85"))))
+except ValueError:
+    LLM_TEMPERATURE = 0.85
+LLM_MAX_OUTPUT_TOKENS = max(48, min(256, int(os.getenv("ROOKI_LLM_MAX_OUTPUT_TOKENS", "120")))
+
+TTS_RATE = max(130, min(240, int(os.getenv("ROOKI_TTS_RATE", "188"))))
+try:
+    TTS_VOLUME = max(0.0, min(1.0, float(os.getenv("ROOKI_TTS_VOLUME", "0.95"))))
+except ValueError:
+    TTS_VOLUME = 0.95
+TTS_VOICE = os.getenv("ROOKI_TTS_VOICE", "").strip()
