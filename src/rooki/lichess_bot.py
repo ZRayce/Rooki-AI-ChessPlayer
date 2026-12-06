@@ -386,6 +386,9 @@ def game_from_lichess_state_event(event: dict, username: str) -> LichessGame:
 
 
 def main() -> None:
+    from .logging_setup import configure_logging
+
+    logger = configure_logging()
     parser = argparse.ArgumentParser(description="Run Rooki as an official Lichess Bot API account.")
     parser.add_argument("--allow-user", action="append", default=[],
                         help="Lichess username allowed to challenge Rooki (repeatable).")
@@ -407,8 +410,12 @@ def main() -> None:
             api.upgrade_account_to_bot()
             print("Lichess account upgraded to Bot account.")
             return
-        adapter = LichessBotAdapter(api, allow_users=set(args.allow_user),
-                                     voice_model=args.voice_model)
+        adapter = LichessBotAdapter(
+            api,
+            allow_users=set(args.allow_user),
+            voice_model=args.voice_model,
+            on_message=logger.info,
+        )
         if args.twitch:
             from .twitch_chat import TwitchChatClient
             twitch = TwitchChatClient(
@@ -425,14 +432,14 @@ def main() -> None:
                 try:
                     asyncio.run(twitch.run())
                 except Exception as exc:
-                    print(f"Rooki Twitch chat stopped: {exc}", file=sys.stderr)
+                    logger.exception("Rooki Twitch chat stopped: %s", exc)
 
             threading.Thread(target=run_twitch, daemon=True).start()
         adapter.run()
     except KeyboardInterrupt:
         print("\nRooki: Okay, I'm taking a break!")
     except (LichessAPIError, ValueError) as exc:
-        print(f"Rooki could not start: {exc}", file=sys.stderr)
+        logger.exception("Rooki could not start: %s", exc)
         raise SystemExit(1)
 
 
