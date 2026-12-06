@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import dataclass
 
 import chess
 
@@ -14,6 +15,18 @@ VALUES = {
     chess.KING: 0,
 }
 MATE_SCORE = 100_000
+
+
+@dataclass(frozen=True)
+class MoveAnalysis:
+    """Search-based comparison of a played move against the best candidate."""
+
+    best_move_uci: str
+    played_move_uci: str
+    best_score: float
+    played_score: float
+    centipawn_loss: float
+    severity: str
 
 
 class StrategicBrain:
@@ -52,6 +65,61 @@ class StrategicBrain:
                 best_moves.append(move)
             alpha = max(alpha, score)
         return self.rng.choice(best_moves)
+
+    def analyze_move(
+        self, board: chess.Board, move: chess.Move, *,
+        inaccuracy_cp: float = 75.0, mistake_cp: float = 150.0,
+        blunder_cp: float = 300.0,
+    ) -> MoveAnalysis:
+        """Compare a legal move with the best searched move without changing the board.
+
+        Scores are from the current side-to-move perspective. The labels are
+        practical coaching thresholds, not engine-grade centipawn truth.
+        """
+        if move not in board.legal_moves:
+            raise ValueError("Cannot analyze a move that is not legal in this position.")
+        thresholds = (inaccuracy_cp, mistake_cp, blunder_cp)
+        if any(value < 0 for value in thresholds) or not (
+            inaccuracy_cp <= mistake_cp <= blunder_cp
+        ):
+            raise ValueError("Move-loss thresholds must be non-negative and ordered.")
+
+        self.nodes = 0
+        best_move: chess.Move | None = None
+        best_score = -float("inf")
+        played_score: float | None = None
+        for candidate in board.legal_moves:
+            board.push(candidate)
+            try:
+                score = -self._search(
+                    board, self.depth - 1, -float("inf"), float("inf"), 1
+                )
+            finally:
+                board.pop()
+            if score > best_score:
+                best_score, best_move = score, candidate
+            if candidate == move:
+                played_score = score
+
+        if best_move is None or played_score is None:
+            raise RuntimeError("Move analysis could not evaluate the legal position.")
+        loss = max(0.0, best_score - played_score)
+        if loss >= blunder_cp:
+            severity = "blunder"
+        elif loss >= mistake_cp:
+            severity = "mistake"
+        elif loss >= inaccuracy_cp:
+            severity = "inaccuracy"
+        else:
+            severity = "best" if move == best_move else "acceptable"
+        return MoveAnalysis(
+            best_move_uci=best_move.uci(),
+            played_move_uci=move.uci(),
+            best_score=best_score,
+            played_score=played_score,
+            centipawn_loss=loss,
+            severity=severity,
+        )
 
     def _search(self, board: chess.Board, depth: int, alpha: float,
                 beta: float, ply: int) -> float:
