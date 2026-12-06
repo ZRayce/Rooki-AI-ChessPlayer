@@ -81,8 +81,8 @@ class OverlayState:
 
 def create_overlay_server(state: OverlayState, *, port: int = 8765) -> ThreadingHTTPServer:
     """Bind only to loopback; the overlay is not exposed to the public network."""
-    if not 1 <= int(port) <= 65535:
-        raise ValueError("Overlay port must be between 1 and 65535.")
+    if not 0 <= int(port) <= 65535:
+        raise ValueError("Overlay port must be between 0 and 65535 (0 selects an ephemeral port).")
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
