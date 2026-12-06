@@ -223,6 +223,9 @@ async def _run_from_environment(channel: str | None) -> None:
 
 
 def main() -> None:
+    from .config import load_env_file
+
+    load_env_file()
     parser = argparse.ArgumentParser(description="Connect Rooki to Twitch chat using EventSub.")
     parser.add_argument("--channel", help="Twitch channel login; defaults to TWITCH_CHANNEL.")
     args = parser.parse_args()
