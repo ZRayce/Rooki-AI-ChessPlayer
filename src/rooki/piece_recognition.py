@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 PIECE_LABELS = set(".pnbrqkPNBRQK")
+REQUIRED_LABELS = frozenset(PIECE_LABELS)
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,25 @@ class PieceRecognizer:
             raise ValueError("No calibration samples were loaded.")
         self.max_distance = max_distance
         self.min_margin = min_margin
+
+    @property
+    def labels(self) -> frozenset[str]:
+        """Labels represented in the calibration data."""
+        return frozenset(label for label, _vector in self.samples)
+
+    @property
+    def missing_labels(self) -> frozenset[str]:
+        """Required piece/empty labels absent from the calibration data."""
+        return REQUIRED_LABELS - self.labels
+
+    def validate_complete(self) -> None:
+        """Reject auto-play calibration that cannot represent every board symbol."""
+        if self.missing_labels:
+            missing = ", ".join(sorted(self.missing_labels))
+            raise ValueError(
+                "Calibration is incomplete; missing labels: " + missing
+                + ". Add examples for every piece and empty squares."
+            )
 
     @classmethod
     def load(cls, path: str | Path, **kwargs: float) -> "PieceRecognizer":
