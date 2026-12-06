@@ -94,3 +94,12 @@ Install the optional WebSocket dependency with `pip install -e ".[twitch]"`. Kee
 - Mouse moves are opt-in, disarmed by default, and limited to legal moves from the currently recognized position.
 - Screen capture can include private information. Select only the intended browser window.
 - Never commit Twitch tokens, API keys, private screenshots, or local database files.
+
+
+For supervised reconnect during an allowed practice session, launch with a stable window-title substring, for example:
+
+```powershell
+python -m rooki.vision --window-title "Chrome" --samples data/piece_samples.json --auto-play --play-as top --reconnect
+```
+
+Rooki retries capture with a 1, 2, 4... second backoff capped at 30 seconds. Reconnection restores the saved legal history only when the visible placement, requested side-to-move, and selected window title match. A mismatch starts a fresh tracked position and requires normal synchronization checks.
