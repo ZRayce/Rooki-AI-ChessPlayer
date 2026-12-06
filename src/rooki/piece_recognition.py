@@ -118,6 +118,21 @@ class PieceRecognizer:
                 samples.append((item["label"], image))
         return cls(samples, **kwargs)
 
+    @classmethod
+    def load_many(cls, paths: Iterable[str | Path], **kwargs: float) -> "PieceRecognizer":
+        """Combine labelled examples from multiple board/piece-theme profiles."""
+        combined: list[tuple[str, np.ndarray]] = []
+        found = 0
+        for path in paths:
+            profile = cls.load(path)
+            combined.extend(
+                (label, image) for label, image in profile.samples
+            )
+            found += 1
+        if not found:
+            raise ValueError("At least one calibration profile is required.")
+        return cls(combined, **kwargs)
+
     def predict(self, square_image: np.ndarray) -> Prediction:
         query = _descriptor(square_image)
         # Compare against each labelled example; aggregate the three closest
