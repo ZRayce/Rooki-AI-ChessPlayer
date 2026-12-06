@@ -100,7 +100,7 @@ class SpeechOutput:
             volume if volume is not None else os.getenv("ROOKI_TTS_VOLUME", "0.95")
         )))
         preferred = voice if voice is not None else os.getenv("ROOKI_TTS_VOICE", "").strip()
-        self._queue: queue.Queue[str | None] = queue.Queue()
+        self._queue: queue.Queue[tuple[str, str] | None] = queue.Queue()
         self._ready = threading.Event()
         self._error: Exception | None = None
         self._closed = False
@@ -124,9 +124,13 @@ class SpeechOutput:
             self.voice_name = getattr(selected, "name", "system default")
             self._ready.set()
             while True:
-                text = self._queue.get()
-                if text is None:
+                item = self._queue.get()
+                if item is None:
                     break
+                text, mood = item
+                speed = {"excited": 1.09, "victory": 1.12, "dramatic": 0.94,
+                         "heartbreak": 0.88, "shy": 0.93, "smug": 1.02}.get(mood, 1.0)
+                engine.setProperty("rate", max(130, min(240, round(self.rate * speed))))
                 engine.say(text)
                 engine.runAndWait()
             engine.stop()
@@ -134,14 +138,15 @@ class SpeechOutput:
             self._error = exc
             self._ready.set()
 
-    def speak(self, text: str) -> None:
+    def speak(self, text: str, mood: str = "happy") -> None:
+        """Queue local speech with subtle mood-based pacing; no cloud voice calls."""
         if not text:
             return
         if self._closed:
             raise RuntimeError("The local speech engine is closed.")
         if self._error is not None or not self._thread.is_alive():
             raise RuntimeError(f"Local speech engine failed: {self._error or 'worker stopped'}")
-        self._queue.put(text)
+        self._queue.put((text, mood))
 
     def close(self) -> None:
         if self._closed:
