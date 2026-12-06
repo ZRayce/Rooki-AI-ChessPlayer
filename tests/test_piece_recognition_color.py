@@ -22,6 +22,27 @@ class PieceColorRecognitionTests(unittest.TestCase):
         self.assertEqual(recognizer.sample_counts["."], 0)
         self.assertEqual(len(recognizer.sample_counts), 13)
 
+    def test_load_many_combines_samples_across_theme_profiles(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        import base64
+
+        with tempfile.TemporaryDirectory() as folder:
+            paths = []
+            for index, label in enumerate(("P", "p")):
+                ok, encoded = cv2.imencode(".jpg", self.sample(245 if label == "P" else 12))
+                self.assertTrue(ok)
+                path = Path(folder) / f"theme-{index}.json"
+                path.write_text(json.dumps({"samples": [{
+                    "label": label,
+                    "jpeg": base64.b64encode(encoded.tobytes()).decode("ascii"),
+                }]}), encoding="utf-8")
+                paths.append(path)
+            recognizer = PieceRecognizer.load_many(paths)
+            self.assertEqual(recognizer.labels, frozenset({"P", "p"}))
+            self.assertEqual(len(recognizer.samples), 2)
+
     def test_incomplete_calibration_reports_missing_symbols(self):
         recognizer = PieceRecognizer([("P", self.sample(245)), ("p", self.sample(12))])
         self.assertIn(".", recognizer.missing_labels)
