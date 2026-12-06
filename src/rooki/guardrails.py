@@ -33,12 +33,12 @@ def challenge_decision(challenge: dict, allow_users: set[str]) -> GuardrailDecis
 
 def move_submission_decision(board: chess.Board, plan: MovePlan,
                              player_color: bool) -> GuardrailDecision:
+    if position_key(board) != plan.before_key:
+        return GuardrailDecision(False, "move plan was created for a stale position")
     if board.is_game_over():
         return GuardrailDecision(False, "game is over")
     if board.turn != player_color:
         return GuardrailDecision(False, "it is not Rooki's turn")
-    if position_key(board) != plan.before_key:
-        return GuardrailDecision(False, "move plan was created for a stale position")
     try:
         move = chess.Move.from_uci(plan.uci)
     except ValueError:
