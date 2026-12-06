@@ -73,13 +73,35 @@ class StableBoardTracker:
             self.last_error = None
             return self._trusted_board.copy(stack=True)
 
-        self.desynchronized = True
         if not matches:
+            # A delayed screenshot may skip the opponent's move and Rooki's
+            # reply. Search exactly two plies; accept only a unique resulting
+            # position so a missed frame cannot silently invent game history.
+            recovered: list[chess.Board] = []
+            for first_move in self._trusted_board.legal_moves:
+                after_first = self._trusted_board.copy(stack=True)
+                after_first.push(first_move)
+                for second_move in after_first.legal_moves:
+                    after_second = after_first.copy(stack=True)
+                    after_second.push(second_move)
+                    if after_second.board_fen() == placement:
+                        recovered.append(after_second)
+                        if len(recovered) > 1:
+                            break
+                if len(recovered) > 1:
+                    break
+            if len(recovered) == 1:
+                self._trusted_board = recovered[0]
+                self.desynchronized = False
+                self.last_error = "Recovered a uniquely identifiable two-ply transition."
+                return self._trusted_board.copy(stack=True)
+            self.desynchronized = True
             self.last_error = (
-                "Board changed by more than one detectable legal move or the "
-                "position is not legal from the last trusted board. Press T to re-sync."
+                "Board changed by more than two detectable legal plies or the "
+                "position is ambiguous. Press T to re-sync."
             )
         else:
+            self.desynchronized = True
             self.last_error = (
                 "More than one legal move matches this screenshot. Press T to re-sync."
             )
