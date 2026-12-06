@@ -31,8 +31,11 @@ def lichess_result(state: dict, board: chess.Board) -> str:
         return "1/2-1/2"
     if status == "mate":
         return "0-1" if board.turn == chess.WHITE else "1-0"
+    # A resignation/timeout can happen when either player is to move. The
+    # board turn alone does not identify the loser, so never invent a result
+    # when the authoritative Lichess winner field is missing.
     if status in {"resign", "outoftime", "timeout"}:
-        return "0-1" if board.turn == chess.WHITE else "1-0"
+        return "*"
     return "*"
 
 
