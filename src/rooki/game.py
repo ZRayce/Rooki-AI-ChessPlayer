@@ -13,13 +13,13 @@ from .review import review_pgn
 def play_game(*, input_fn=input, output_fn=print, memory=None, brain=None,
               personality=None, reviewer=None):
     """Play a local human-vs-Rooki game; injectable I/O keeps it testable."""
-    output_fn("\n♟️ ROOKI.EXE v0.8 — Beginner Chess Streamer")
+    output_fn("\n♟️ ROOKI.EXE v1.0 — Beginner Chess Streamer")
     output_fn("You are White. Rooki is Black. Type 'help' or 'quit'.\n")
 
     memory = memory or RookiMemory()
     # Pass the notebook into the brain so its learned risk preference is used.
     brain = brain or BeginnerBrain(memory=memory)
-    personality = personality or RookiPersonality()
+    personality = personality or RookiPersonality(memory=memory)
     reviewer = reviewer or review_pgn
 
     board = chess.Board()
