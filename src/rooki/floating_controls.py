@@ -20,7 +20,7 @@ class FloatingControls:
         self._status = "Starting capture…"
         self._thread: threading.Thread | None = None
         self._ready = threading.Event()
-        self._closed = threading.Event()
+        self._closed = threading.Event()\n        self._shutdown = threading.Event()
         self.error: BaseException | None = None
 
     def start(self) -> None:
