@@ -8,17 +8,27 @@ on:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
           cache: "pip"
-      - name: Install dependencies
+      - name: Install core and optional integrations
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e .
+          python -m pip install -e ".[voice,twitch]"
           python -m pip install pytest
+      - name: Compile all application and test modules
+        run: python -m compileall -q src tests
+      - name: Import integration entry points
+        run: python -c "import rooki.vision, rooki.mouse_control, rooki.voice, rooki.lichess_bot, rooki.twitch_chat"
       - name: Run tests
         run: python -m pytest -q
