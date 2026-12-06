@@ -19,6 +19,14 @@ class FloatingControls:
         self._status_lock = threading.Lock()
         self._status = "Starting capture…"
         self._ready_to_start = False
+        self._live = {
+            "board": "Waiting for board recognition",
+            "detected": "—",
+            "rooki": "—",
+            "commentary": "Rooki is watching the board.",
+            "voice": "Voice: disabled",
+            "history": "No moves yet",
+        }
         self._thread: threading.Thread | None = None
         self._ready = threading.Event()
         self._closed = threading.Event()
@@ -45,6 +53,14 @@ class FloatingControls:
         with self._status_lock:
             self._ready_to_start = bool(ready)
 
+    def set_live_data(self, **values: str) -> None:
+        """Publish live game/voice information from the vision thread."""
+        allowed = set(self._live)
+        with self._status_lock:
+            for key, value in values.items():
+                if key in allowed:
+                    self._live[key] = str(value)[:240]
+
     def drain_commands(self) -> list[str]:
         commands: list[str] = []
         while True:
@@ -67,7 +83,7 @@ class FloatingControls:
 
             root = tk.Tk()
             root.title("Rooki")
-            root.geometry("310x190+24+90")
+            root.geometry("370x440+24+90")
             root.resizable(False, False)
             root.attributes("-topmost", True)
             root.configure(bg="#171b22")
@@ -83,6 +99,22 @@ class FloatingControls:
                 font=("Segoe UI", 9), anchor="w", justify="left", wraplength=280,
             )
             status.pack(fill="x", padx=12, pady=(0, 8))
+
+            details = tk.Frame(root, bg="#202630", padx=10, pady=8)
+            details.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+            fields: dict[str, object] = {}
+            for key, heading in (
+                ("board", "BOARD"), ("detected", "LAST DETECTED MOVE"),
+                ("rooki", "ROOKI'S MOVE"), ("commentary", "ROOKI SAYS"),
+                ("voice", "MICROPHONE"), ("history", "MOVE HISTORY"),
+            ):
+                tk.Label(details, text=heading, bg="#202630", fg="#7fd7ad",
+                         font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x")
+                value = tk.Label(details, text=self._live[key], bg="#202630", fg="#f3f5f7",
+                                 font=("Segoe UI", 9), anchor="w", justify="left",
+                                 wraplength=330)
+                value.pack(fill="x", pady=(0, 5))
+                fields[key] = value
 
             buttons = tk.Frame(root, bg="#171b22")
             buttons.pack(fill="x", padx=8, pady=2)
@@ -119,7 +151,10 @@ class FloatingControls:
                 with self._status_lock:
                     current = self._status
                     ready = self._ready_to_start
+                    live = dict(self._live)
                 status.configure(text=current)
+                for key, value in live.items():
+                    fields[key].configure(text=value)
                 start_button.configure(state=("normal" if ready else "disabled"))
                 root.after(250, refresh)
 
