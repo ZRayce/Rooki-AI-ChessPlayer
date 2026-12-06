@@ -288,7 +288,14 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     print("WHITE bottom = a1 bottom-left. BLACK bottom = h1 bottom-left.")
     print("O = flip | T = toggle side-to-move and re-sync | R = clear | S = screenshot | Q/ESC = quit.")
     if recognizer:
+        counts = recognizer.sample_counts
         print(f"Loaded {len(recognizer.samples)} piece samples; side to move: {turn}.")
+        print("Calibration coverage: " + " ".join(
+            f"{label}:{counts[label]}" for label in ".pnbrqkPNBRQK"
+        ))
+        thin = [label for label, count in counts.items() if count < 3]
+        if thin:
+            print("Calibration tip: add 2+ more varied examples for: " + " ".join(thin))
         print("Click a piece to show legal destinations.")
         if auto_play:
             print(f"AUTO-PLAY enabled for the {play_as} seat. Rooki waits for a stable recognized board.")
