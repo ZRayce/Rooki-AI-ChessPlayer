@@ -526,7 +526,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Rooki v0.3.3 occlusion-independent Windows application capture"
+        description="Rooki v1.1 screen-first autonomous chess player"
     )
     parser.add_argument("--fps", type=int, default=12, help="Preview rate, 1-60 (default: 12)")
     parser.add_argument("--window-title", help="Select a visible window by title substring")
