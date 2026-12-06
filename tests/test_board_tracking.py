@@ -57,6 +57,16 @@ class StableBoardTrackerTests(unittest.TestCase):
         self.assertIsNone(tracker.board)
         self.assertIn("Press T", tracker.last_error)
 
+    def test_reject_candidate_preserves_last_trusted_board(self):
+        tracker = StableBoardTracker(required_frames=2)
+        start = chess.Board()
+        tracker.observe(start)
+        trusted = tracker.observe(start)
+        self.assertIsNotNone(trusted)
+        tracker.reject_candidate()
+        self.assertTrue(tracker.stable)
+        self.assertEqual(tracker.board.board_fen(), start.board_fen())
+
     def test_reset_clears_previous_observation(self):
         tracker = StableBoardTracker()
         board = chess.Board()
