@@ -37,6 +37,16 @@ class BoardDetectionTests(unittest.TestCase):
         frame = np.full((600, 800, 3), 127, dtype=np.uint8)
         self.assertIsNone(detect_board_region(frame))
 
+    def test_rejects_invalid_area_threshold(self):
+        frame, _, _, _ = self.board_frame()
+        with self.assertRaises(ValueError):
+            detect_board_region(frame, min_area_ratio=0)
+
+    def test_rejects_unsupported_color_channels(self):
+        frame = np.zeros((400, 400, 2), dtype=np.uint8)
+        with self.assertRaises(ValueError):
+            detect_board_region(frame)
+
     def test_rejects_empty_frame(self):
         with self.assertRaises(ValueError):
             detect_board_region(np.zeros((0, 0, 3), dtype=np.uint8))
