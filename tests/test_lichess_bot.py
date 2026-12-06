@@ -104,5 +104,38 @@ class LichessBotTests(unittest.TestCase):
         }))
 
 
+    def test_game_stream_submits_move_only_on_rookis_turn(self):
+        class FakeGameAPI:
+            def __init__(self):
+                self.submitted = []
+
+            def stream_game(self, _game_id):
+                return iter([
+                    {
+                        "type": "gameFull", "id": "real-game-id",
+                        "initialFen": "startpos",
+                        "white": {"id": "rooki"}, "black": {"id": "opponent"},
+                        "state": {"moves": "", "status": "started"},
+                    },
+                    {"type": "gameState", "moves": "e2e4", "status": "started"},
+                    {"type": "gameState", "moves": "e2e4 e7e5", "status": "draw"},
+                ])
+
+            def make_move(self, game_id, uci):
+                self.submitted.append((game_id, uci))
+                return {"ok": True}
+
+        api = FakeGameAPI()
+        adapter = LichessBotAdapter(
+            api, allow_users={"opponent"},
+            player=__import__("rooki.autonomous", fromlist=["AutonomousPlayer"]).AutonomousPlayer(
+                FixedBrain("e2e4")
+            ),
+            on_message=lambda _message: None,
+        )
+        adapter.run_game("real-game-id", "rooki")
+        self.assertEqual(api.submitted, [("real-game-id", "e2e4")])
+
+
 if __name__ == "__main__":
     unittest.main()
