@@ -63,6 +63,14 @@ class StrategicBrainTests(unittest.TestCase):
         self.assertEqual(result.centipawn_loss, 0)
         self.assertEqual(board.fen(), before)
 
+    def test_analyze_move_flags_a_mate_missed_for_stalemate(self):
+        board = chess.Board("7k/8/5KQ1/8/8/8/P7/8 w - - 0 1")
+        result = StrategicBrain(depth=2).analyze_move(
+            board, chess.Move.from_uci("a2a3")
+        )
+        self.assertEqual(result.severity, "blunder")
+        self.assertEqual(result.best_move_uci, "g6g7")
+
     def test_analyze_move_rejects_illegal_move(self):
         board = chess.Board()
         with self.assertRaises(ValueError):
