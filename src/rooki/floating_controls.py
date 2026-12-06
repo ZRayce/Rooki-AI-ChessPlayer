@@ -12,12 +12,13 @@ import threading
 class FloatingControls:
     """A compact Windows-friendly companion panel with thread-safe commands."""
 
-    VALID_COMMANDS = frozenset({"pause", "resume", "toggle_preview", "flip", "stop", "close"})
+    VALID_COMMANDS = frozenset({"start", "pause", "resume", "toggle_preview", "flip", "stop", "close"})
 
     def __init__(self) -> None:
         self._commands: Queue[str] = Queue()
         self._status_lock = threading.Lock()
         self._status = "Starting capture…"
+        self._ready_to_start = False
         self._thread: threading.Thread | None = None
         self._ready = threading.Event()
         self._closed = threading.Event()
@@ -39,6 +40,10 @@ class FloatingControls:
     def set_status(self, status: str) -> None:
         with self._status_lock:
             self._status = str(status)[:100]
+
+    def set_ready(self, ready: bool) -> None:
+        with self._status_lock:
+            self._ready_to_start = bool(ready)
 
     def drain_commands(self) -> list[str]:
         commands: list[str] = []
@@ -62,7 +67,7 @@ class FloatingControls:
 
             root = tk.Tk()
             root.title("Rooki")
-            root.geometry("310x154+24+90")
+            root.geometry("310x190+24+90")
             root.resizable(False, False)
             root.attributes("-topmost", True)
             root.configure(bg="#171b22")
@@ -90,6 +95,14 @@ class FloatingControls:
                     font=("Segoe UI", 9), padx=8, pady=6,
                 ).pack(side="left", expand=True, fill="x", padx=3)
 
+            start_button = tk.Button(
+                root, text="Start Game", command=lambda: self._commands.put("start"),
+                bg="#176b45", fg="#ffffff", activebackground="#21865a",
+                activeforeground="#ffffff", relief="flat", bd=0,
+                font=("Segoe UI", 10, "bold"), padx=10, pady=7, state="disabled",
+            )
+            start_button.pack(fill="x", padx=11, pady=(0, 6))
+
             add_button("Pause", "pause")
             add_button("Resume", "resume")
             add_button("Preview", "toggle_preview")
@@ -105,7 +118,9 @@ class FloatingControls:
                     return
                 with self._status_lock:
                     current = self._status
+                    ready = self._ready_to_start
                 status.configure(text=current)
+                start_button.configure(state=("normal" if ready else "disabled"))
                 root.after(250, refresh)
 
             root.after(100, refresh)
