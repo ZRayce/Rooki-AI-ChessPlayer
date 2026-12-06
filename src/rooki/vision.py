@@ -30,6 +30,16 @@ import numpy as np
 WINDOW_NAME = "Rooki - live window vision"
 
 
+def _format_move_history(board: chess.Board, limit: int = 8) -> str:
+    """Render the most recent moves as SAN without mutating the live board."""
+    replay = board.root()
+    notation: list[str] = []
+    for move in board.move_stack:
+        notation.append(replay.san(move))
+        replay.push(move)
+    return " ".join(notation[-limit:]) if notation else "No moves yet"
+
+
 def _validate_region(x: int, y: int, width: int, height: int) -> BoardRegion:
     if width < 320 or height < 320:
         raise ValueError("Board is too small for reliable piece recognition; select a board at least 320x320 pixels.")
@@ -602,7 +612,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             if previous_trusted.turn != bot_color:
                                 detected_san = previous_trusted.san(last_move)
                                 if controls is not None:
-                                    controls.set_live_data(detected=detected_san)
+                                    controls.set_live_data(
+                                        detected=detected_san,
+                                        history=_format_move_history(stable_board),
+                                    )
                                 announce(personality.opponent_move(detected_san))
                         current_board = stable_board
                         if stable_board is None:
@@ -701,10 +714,13 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                 current_board, plan.uci, selector.region, orientation
                             )
                             announce(personality.own_move(current_board, move))
-                            if controls is not None:
-                                controls.set_live_data(rooki=plan.san)
                             expected = current_board.copy()
                             expected.push(move)
+                            if controls is not None:
+                                controls.set_live_data(
+                                    rooki=plan.san,
+                                    history=_format_move_history(expected),
+                                )
                             expected_position_key = position_key(expected)
                             expected_verify_after = time.monotonic() + 1.25
                             current_board = None
