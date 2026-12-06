@@ -340,6 +340,12 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             with frame_lock:
                 frame = latest["frame"].copy() if latest["frame"] is not None else None
 
+            if (expected_position_key is not None
+                    and time.monotonic() > expected_verify_after + 5.0):
+                selector.mouse_armed = False
+                auto_paused = True
+                expected_position_key = None
+                selector.message = "MOVE VERIFICATION TIMED OUT - controls paused; inspect board and press T to re-sync"
             if watchdog.stale() and (enable_mouse or auto_play):
                 if selector.mouse_armed or not auto_paused:
                     selector.mouse_armed = False
