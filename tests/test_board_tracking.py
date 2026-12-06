@@ -16,6 +16,23 @@ class StableBoardTrackerTests(unittest.TestCase):
         self.assertEqual(stable.fen(), board.fen())
         self.assertTrue(tracker.stable)
 
+    def test_infers_side_to_move_after_one_legal_move(self):
+        tracker = StableBoardTracker(required_frames=2)
+        start = chess.Board()
+        self.assertIsNone(tracker.observe(start))
+        self.assertIsNotNone(tracker.observe(start))
+        after_white = start.copy()
+        after_white.push_uci("e2e4")
+        # The screenshot parser still receives the original CLI turn; tracker
+        # uses the legal transition to infer that Black is now to move.
+        stale_turn_observation = chess.Board(after_white.fen())
+        stale_turn_observation.turn = chess.WHITE
+        self.assertIsNone(tracker.observe(stale_turn_observation))
+        inferred = tracker.observe(stale_turn_observation)
+        self.assertIsNotNone(inferred)
+        self.assertEqual(inferred.board_fen(), after_white.board_fen())
+        self.assertEqual(inferred.turn, chess.BLACK)
+
     def test_position_change_resets_stability_counter(self):
         tracker = StableBoardTracker(required_frames=2)
         start = chess.Board()
@@ -25,6 +42,20 @@ class StableBoardTrackerTests(unittest.TestCase):
         self.assertIsNotNone(tracker.observe(start))
         self.assertIsNone(tracker.observe(changed))
         self.assertIsNotNone(tracker.observe(changed))
+
+    def test_skipped_or_illegal_transition_fails_closed(self):
+        tracker = StableBoardTracker(required_frames=2)
+        start = chess.Board()
+        tracker.observe(start)
+        tracker.observe(start)
+        skipped = start.copy()
+        skipped.push_uci("e2e4")
+        skipped.push_uci("e7e5")
+        self.assertIsNone(tracker.observe(skipped))
+        self.assertIsNone(tracker.observe(skipped))
+        self.assertTrue(tracker.desynchronized)
+        self.assertIsNone(tracker.board)
+        self.assertIn("Press T", tracker.last_error)
 
     def test_reset_clears_previous_observation(self):
         tracker = StableBoardTracker()
