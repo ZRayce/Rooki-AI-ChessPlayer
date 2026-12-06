@@ -268,6 +268,15 @@ class LichessBotAdapter:
                 black_player = event.get("black") or {}
                 white_name = white_player.get("name") or white_player.get("id") or "White"
                 black_name = black_player.get("name") or black_player.get("id") or "Black"
+                opponent_name = black_name if player_color == chess.WHITE else white_name
+                if hasattr(self.memory, "remember"):
+                    try:
+                        self.memory.remember(
+                            f"Played a game against {opponent_name}",
+                            category="opponent", importance=0.35,
+                        )
+                    except Exception:
+                        pass  # Notebook failures must not interrupt a live game.
                 state = event.get("state") or {}
                 if not greeted:
                     self._say(self.personality.game_start())
