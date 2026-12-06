@@ -50,7 +50,7 @@ class LichessAPI:
             headers={
                 "Authorization": f"Bearer {self._token}",
                 "Accept": "application/json",
-                "User-Agent": "Rooki-Chess-Streamer/0.8",
+                "User-Agent": "Rooki-Chess-Streamer/1.0",
                 **({"Content-Type": "application/x-www-form-urlencoded"} if body is not None else {}),
             },
         )
@@ -81,7 +81,7 @@ class LichessAPI:
             headers={
                 "Authorization": f"Bearer {self._token}",
                 "Accept": "application/x-ndjson",
-                "User-Agent": "Rooki-Chess-Streamer/0.6",
+                "User-Agent": "Rooki-Chess-Streamer/1.0",
             },
         )
         try:
