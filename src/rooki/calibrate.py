@@ -56,6 +56,20 @@ def main() -> None:
     print("Click a square, then press its label key (no Enter needed).")
     print(LABEL_HELP)
     print("Use several examples of every piece and empty squares. Press Q to save.")
+    def print_coverage() -> None:
+        counts = {label: 0 for label in ".pnbrqkPNBRQK"}
+        for item in samples:
+            if item.get("label") in counts:
+                counts[item["label"]] += 1
+        missing = [label for label, count in counts.items() if count == 0]
+        thin = [label for label, count in counts.items() if 0 < count < 3]
+        print("Calibration coverage: " + " ".join(
+            f"{label}:{counts[label]}" for label in ".pnbrqkPNBRQK"
+        ))
+        if missing:
+            print("  Missing labels: " + " ".join(missing))
+        if thin:
+            print("  Add more examples if possible: " + " ".join(thin))
 
     try:
         while True:
@@ -94,6 +108,7 @@ def main() -> None:
                         "jpeg": base64.b64encode(encoded.tobytes()).decode("ascii"),
                     })
                     print(f"Added {label!r}; total samples: {len(samples)}")
+                    print_coverage()
                 selected = None
     finally:
         cv2.destroyAllWindows()
@@ -104,6 +119,7 @@ def main() -> None:
         encoding="utf-8",
     )
     print(f"Saved {len(samples)} samples to {args.output}")
+    print_coverage()
 
 
 if __name__ == "__main__":

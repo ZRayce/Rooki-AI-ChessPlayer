@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 PIECE_LABELS = set(".pnbrqkPNBRQK")
+REQUIRED_LABELS = frozenset(PIECE_LABELS)
 
 
 @dataclass(frozen=True)
@@ -39,10 +40,28 @@ def _descriptor(image: np.ndarray) -> np.ndarray:
     hog = cv2.HOGDescriptor(
         (64, 64), (16, 16), (8, 8), (8, 8), 9
     )
-    vector = hog.compute(gray).reshape(-1).astype(np.float32)
-    norm = float(np.linalg.norm(vector))
-    if norm > 1e-8:
-        vector /= norm
+    shape_vector = hog.compute(gray).reshape(-1).astype(np.float32)
+    shape_norm = float(np.linalg.norm(shape_vector))
+    if shape_norm > 1e-8:
+        shape_vector /= shape_norm
+
+    # Grayscale HOG alone can confuse visually similar light/dark pieces.
+    # Add a compact HSV histogram so the active theme's piece contrast and
+    # color survive recognition; this is recomputed from each calibration set.
+    if crop.ndim == 3:
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        color_features = []
+        for channel, bins, upper in ((0, 8, 180), (1, 8, 256), (2, 8, 256)):
+            hist = cv2.calcHist([hsv], [channel], None, [bins], [0, upper]).reshape(-1)
+            hist = hist.astype(np.float32)
+            hist_sum = float(hist.sum())
+            if hist_sum > 1e-8:
+                hist /= hist_sum
+            color_features.extend(hist.tolist())
+        color_vector = np.asarray(color_features, dtype=np.float32)
+        vector = np.concatenate((shape_vector, color_vector * 0.5))
+    else:
+        vector = shape_vector
     return vector
 
 
@@ -61,6 +80,33 @@ class PieceRecognizer:
         self.max_distance = max_distance
         self.min_margin = min_margin
 
+    @property
+    def labels(self) -> frozenset[str]:
+        """Labels represented in the calibration data."""
+        return frozenset(label for label, _vector in self.samples)
+
+    @property
+    def sample_counts(self) -> dict[str, int]:
+        """Number of calibration examples available for each board symbol."""
+        counts = {label: 0 for label in sorted(REQUIRED_LABELS)}
+        for label, _vector in self.samples:
+            counts[label] += 1
+        return counts
+
+    @property
+    def missing_labels(self) -> frozenset[str]:
+        """Required piece/empty labels absent from the calibration data."""
+        return REQUIRED_LABELS - self.labels
+
+    def validate_complete(self) -> None:
+        """Reject auto-play calibration that cannot represent every board symbol."""
+        if self.missing_labels:
+            missing = ", ".join(sorted(self.missing_labels))
+            raise ValueError(
+                "Calibration is incomplete; missing labels: " + missing
+                + ". Add examples for every piece and empty squares."
+            )
+
     @classmethod
     def load(cls, path: str | Path, **kwargs: float) -> "PieceRecognizer":
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -71,6 +117,23 @@ class PieceRecognizer:
             if image is not None:
                 samples.append((item["label"], image))
         return cls(samples, **kwargs)
+
+    @classmethod
+    def load_many(cls, paths: Iterable[str | Path], **kwargs: float) -> "PieceRecognizer":
+        """Combine labelled examples from multiple board/piece-theme profiles."""
+        combined: list[tuple[str, np.ndarray]] = []
+        found = 0
+        for path in paths:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            for item in data.get("samples", []):
+                raw = base64.b64decode(item["jpeg"])
+                image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+                if image is not None:
+                    combined.append((item["label"], image))
+            found += 1
+        if not found:
+            raise ValueError("At least one calibration profile is required.")
+        return cls(combined, **kwargs)
 
     def predict(self, square_image: np.ndarray) -> Prediction:
         query = _descriptor(square_image)

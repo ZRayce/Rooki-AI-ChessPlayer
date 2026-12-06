@@ -12,9 +12,16 @@ from pathlib import Path
 import threading
 import time
 
+import chess
+
 from .board_geometry import BoardRegion, screen_square_to_chess, chess_square_to_screen, crop_squares
+from .board_detection import detect_board_region
 from .piece_recognition import PieceRecognizer, recognize_board
 from .legal_moves import board_from_recognition, legal_destinations
+from .board_tracking import StableBoardTracker
+from .screen_player import color_for_seat, plan_screen_move
+from .autonomous import position_key
+from .recovery import ReconnectBackoff, SessionCheckpoint, SessionWatchdog
 
 import cv2
 import numpy as np
@@ -40,13 +47,26 @@ class BoardSelector:
         self.message = "Click and drag around the full 8x8 board"
         self.selected_square: str | None = None
         self.orientation = "white-bottom"
+        self.legal_targets: list[str] = []
+        self.requested_move: tuple[str, str] | None = None
+        self.mouse_armed = False
 
     def on_mouse(self, event: int, x: int, y: int, _flags: int, _param: object) -> None:
         if event == cv2.EVENT_LBUTTONDOWN:
-            if self.region is not None and self.region.left <= x < self.region.right and self.region.top <= y < self.region.bottom:
+            if (self.region is not None and self.region.left <= x < self.region.right
+                    and self.region.top <= y < self.region.bottom
+                    and not (_flags & cv2.EVENT_FLAG_SHIFTKEY)):
                 col = min(7, int((x - self.region.left) * 8 / self.region.width))
                 row = min(7, int((y - self.region.top) * 8 / self.region.height))
-                self.selected_square = screen_square_to_chess(col, row, self.orientation)
+                clicked_square = screen_square_to_chess(col, row, self.orientation)
+                if self.selected_square and clicked_square in self.legal_targets:
+                    if self.mouse_armed:
+                        self.requested_move = (self.selected_square, clicked_square)
+                        self.message = f"Move queued: {self.selected_square}-{clicked_square}"
+                    else:
+                        self.message = "Legal destination - press M to arm mouse, then click it again"
+                    return
+                self.selected_square = clicked_square
                 self.message = f"Selected {self.selected_square}"
                 return
             self.drag_start = (x, y)
@@ -123,13 +143,13 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, 
     )
     cv2.putText(preview, orientation_help, (14, 49),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.48, (120, 235, 165), 1, cv2.LINE_AA)
-    cv2.putText(preview, "1) DRAG around the full 8x8 board   2) Press O if the labels face the wrong way",
+    cv2.putText(preview, "AUTO board detect | SHIFT+DRAG to adjust | O flips coordinates",
                 (14, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (235, 235, 235), 1, cv2.LINE_AA)
     if predictions is not None:
         confident = sum(1 for item in predictions.values() if item.accepted)
         cv2.putText(preview, f"RECOGNITION: {confident}/64 confident | click a piece to show legal destinations",
                     (14, 121), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (100, 255, 150), 1, cv2.LINE_AA)
-    cv2.putText(preview, "O = flip   |   R = clear selection   |   S = save screenshot   |   Q / ESC = quit",
+    cv2.putText(preview, "O = flip | M = arm/disarm | P = pause | R = reset | S = save | Q = quit",
                 (14, 97), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (195, 205, 195), 1, cv2.LINE_AA)
     return preview
 
@@ -197,13 +217,19 @@ def _choose_window(window_title: str | None) -> tuple[int, str]:
 
 
 def run_live_preview(fps: int = 12, screenshot: Path | None = None,
-                     window_title: str | None = None, samples_path: Path | None = None,
-                     turn: str = "white") -> None:
+                     window_title: str | None = None, samples_path: Path | list[Path] | None = None,
+                     turn: str = "white", enable_mouse: bool = False,
+                     auto_play: bool = False, play_as: str = "top",
+                     auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json")) -> bool:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
     if turn not in {"white", "black"}:
         raise ValueError("turn must be white or black.")
+    if play_as not in {"top", "bottom", "white", "black"}:
+        raise ValueError("play_as must be top, bottom, white, or black.")
+    if auto_play:
+        enable_mouse = True
 
     try:
         from windows_capture import WindowsCapture
@@ -216,13 +242,42 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     selector = BoardSelector()
     orientation = "white-bottom"
     selector.orientation = orientation
-    recognizer = PieceRecognizer.load(samples_path) if samples_path and samples_path.exists() else None
+    if isinstance(samples_path, list):
+        recognizer = PieceRecognizer.load_many(
+            path for path in samples_path if path.exists()
+        ) if any(path.exists() for path in samples_path) else None
+    else:
+        recognizer = PieceRecognizer.load(samples_path) if samples_path and samples_path.exists() else None
+    if auto_play and recognizer is None:
+        raise RuntimeError("Auto-play needs calibrated piece samples. Capture a board with S, run rooki.calibrate, then pass --samples data/piece_samples.json.")
+    if auto_play and recognizer is not None:
+        try:
+            recognizer.validate_complete()
+        except ValueError as exc:
+            raise RuntimeError(f"Auto-play cannot start: {exc}") from exc
     latest_predictions = None
     legal_targets: list[str] = []
     last_recognition = 0.0
+    last_board_detection = 0.0
     position_message = "Recognition off - calibrate a piece set first"
+    current_board = None
+    board_tracker = StableBoardTracker(required_frames=2)
+    mouse_controller = None
+    expected_position_key = None
+    expected_verify_after = 0.0
+    auto_paused = False
+    watchdog = SessionWatchdog(timeout_seconds=8.0)
+    last_checkpoint_key = None
+    restored_checkpoint = None
+    checkpoint_checked = False
+    if checkpoint_path is not None and checkpoint_path.exists():
+        try:
+            restored_checkpoint = SessionCheckpoint.load(checkpoint_path)
+            print(f"Found local session checkpoint from {restored_checkpoint.saved_at}.")
+        except ValueError as exc:
+            print(f"Ignoring invalid session checkpoint: {exc}")
     screenshot_path = screenshot or Path("data") / "rooki-window-capture.png"
-    latest: dict[str, np.ndarray | None] = {"frame": None}
+    latest: dict[str, object] = {"frame": None}
     frame_lock = threading.Lock()
     capture_closed = threading.Event()
     callback_errors: list[BaseException] = []
@@ -240,6 +295,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             bgr = frame.convert_to_bgr().frame_buffer.copy()
             with frame_lock:
                 latest["frame"] = bgr
+                watchdog.heartbeat()
         except BaseException as exc:
             callback_errors.append(exc)
 
@@ -252,12 +308,29 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     cv2.setMouseCallback(WINDOW_NAME, selector.on_mouse)
     print(f"Capturing window: {selected_title}")
     print("WGC capture is independent of preview overlap.")
-    print("ON SCREEN: drag around the full 8x8 board; press O if the labels face the wrong way.")
+    if auto_detect:
+        print("AUTO-DETECT: Rooki looks for a large square board; hold SHIFT and drag to adjust.")
+    else:
+        print("ON SCREEN: drag around the full 8x8 board to select it manually.")
     print("WHITE bottom = a1 bottom-left. BLACK bottom = h1 bottom-left.")
-    print("O = flip | R = clear selection | S = save screenshot | Q/ESC = quit.")
+    print("O = flip | T = toggle side-to-move and re-sync | R = clear | S = screenshot | Q/ESC = quit.")
     if recognizer:
+        counts = recognizer.sample_counts
         print(f"Loaded {len(recognizer.samples)} piece samples; side to move: {turn}.")
-        print("Click a board square to show legal destination squares.")
+        print("Calibration coverage: " + " ".join(
+            f"{label}:{counts[label]}" for label in ".pnbrqkPNBRQK"
+        ))
+        thin = [label for label, count in counts.items() if count < 3]
+        if thin:
+            print("Calibration tip: add 2+ more varied examples for: " + " ".join(thin))
+        print("Click a piece to show legal destinations.")
+        if auto_play:
+            print(f"AUTO-PLAY enabled for the {play_as} seat. Rooki waits for a stable recognized board.")
+            print("P = pause | U = resume | T = re-sync after a missed move.")
+        elif enable_mouse:
+            print("Mouse control available but DISARMED. Press M to arm; press P to disarm.")
+        else:
+            print("Mouse control disabled. Restart with --enable-mouse to allow moves.")
     else:
         print("Recognition disabled. Create samples with: python -m rooki.calibrate --image data\\rooki-window-capture.png --left X --top Y --size N")
     print("Keep the browser restored (not minimized).")
@@ -271,6 +344,17 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             with frame_lock:
                 frame = latest["frame"].copy() if latest["frame"] is not None else None
 
+            if (expected_position_key is not None
+                    and time.monotonic() > expected_verify_after + 5.0):
+                selector.mouse_armed = False
+                auto_paused = True
+                expected_position_key = None
+                selector.message = "MOVE VERIFICATION TIMED OUT - controls paused; inspect board and press T to re-sync"
+            if frame is not None and watchdog.stale() and (enable_mouse or auto_play):
+                if selector.mouse_armed or not auto_paused:
+                    selector.mouse_armed = False
+                    auto_paused = True
+                    selector.message = "STALE SCREEN CAPTURE - controls paused; press U after recovery"
             if frame is None:
                 waiting = np.zeros((480, 800, 3), dtype=np.uint8)
                 cv2.putText(waiting, "Waiting for browser window frames...",
@@ -278,6 +362,22 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             (230, 230, 230), 2, cv2.LINE_AA)
                 cv2.imshow(WINDOW_NAME, waiting)
             else:
+                if (auto_detect and selector.region is None
+                        and time.monotonic() - last_board_detection >= 1.0):
+                    detection = detect_board_region(frame)
+                    last_board_detection = time.monotonic()
+                    if detection is not None:
+                        selector.region = detection.region
+                        selector.message = (
+                            f"Board auto-detected ({detection.confidence:.0%} confidence); "
+                            "drag to adjust if needed"
+                        )
+                        print(
+                            f"Board auto-detected at {detection.region.left},"
+                            f"{detection.region.top} size "
+                            f"{detection.region.width}x{detection.region.height} "
+                            f"(confidence {detection.confidence:.0%})."
+                        )
                 if recognizer is not None and selector.region is not None and time.monotonic() - last_recognition >= 0.5:
                     try:
                         crops = list(crop_squares(frame, selector.region))
@@ -291,12 +391,153 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             raise ValueError("Uncertain squares: " + ", ".join(uncertain[:12]))
                         symbols = {sq: pred.label for sq, pred in latest_predictions.items()}
                         board = board_from_recognition(symbols, turn=turn)
-                        legal_targets = legal_destinations(board, selector.selected_square) if selector.selected_square else []
-                        position_message = f"Valid position | {len(symbols)} confident squares"
+                        stable_board = board_tracker.observe(board)
+                        current_board = stable_board
+                        if stable_board is None:
+                            selector.mouse_armed = False
+                            legal_targets = []
+                            selector.legal_targets = []
+                            if board_tracker.desynchronized:
+                                selector.mouse_armed = False
+                                auto_paused = True
+                                position_message = f"BOARD OUT OF SYNC - {board_tracker.last_error}"
+                            else:
+                                position_message = "Checking board stability - waiting for a second matching frame"
+                        else:
+                            if not checkpoint_checked:
+                                checkpoint_checked = True
+                                if (restored_checkpoint is not None
+                                        and restored_checkpoint.board.board_fen() == stable_board.board_fen()
+                                        and restored_checkpoint.board.turn == (
+                                            chess.WHITE if turn == "white"
+                                            else chess.BLACK
+                                        )
+                                        and restored_checkpoint.metadata.get("window_title") == selected_title):
+                                    board_tracker.restore(restored_checkpoint.board)
+                                    stable_board = board_tracker.board
+                                    current_board = stable_board
+                                    last_checkpoint_key = position_key(stable_board)
+                                    selector.message = "RESTORED last verified session history from local checkpoint"
+                                    print("Restored matching session history, side to move and castling rights.")
+                                elif restored_checkpoint is not None:
+                                    print(
+                                        "Saved checkpoint does not match the visible board, requested turn, "
+                                        "or selected window; starting a fresh tracked position."
+                                    )
+                            turn = "white" if stable_board.turn == chess.WHITE else "black"
+                            if checkpoint_path is not None:
+                                key = position_key(stable_board)
+                                if key != last_checkpoint_key:
+                                    try:
+                                        SessionCheckpoint.save(
+                                            checkpoint_path, stable_board,
+                                            {"window_title": selected_title,
+                                             "orientation": orientation,
+                                             "mode": "screen-practice"},
+                                        )
+                                        last_checkpoint_key = key
+                                    except OSError as exc:
+                                        selector.message = f"Checkpoint save failed: {exc}"
+                            legal_targets = legal_destinations(stable_board, selector.selected_square) if selector.selected_square else []
+                            selector.legal_targets = legal_targets
+                            if expected_position_key is not None and time.monotonic() >= expected_verify_after:
+                                if position_key(stable_board) == expected_position_key:
+                                    position_message = "MOVE VERIFIED - stable board matches expected position"
+                                    selector.message = position_message
+                                    expected_position_key = None
+                                else:
+                                    position_message = "MOVE NOT VERIFIED - stable board differs; mouse disarmed"
+                                    selector.message = position_message
+                                    selector.mouse_armed = False
+                                    if auto_play:
+                                        auto_paused = True
+                                    expected_position_key = None
+                            else:
+                                position_message = f"Stable position | {len(symbols)} confident squares"
                     except ValueError as exc:
+                        # Discard a noisy frame without erasing the last trusted position.
+                        board_tracker.reject_candidate()
+                        current_board = None
                         legal_targets = []
+                        selector.legal_targets = []
                         position_message = f"Position uncertain: {exc}"
                     last_recognition = time.monotonic()
+
+                # Autonomous screen player: decisions use only the locally recognized board.
+                if (auto_play and not auto_paused and expected_position_key is None
+                        and current_board is not None and selector.region is not None
+                        and not current_board.is_game_over()):
+                    try:
+                        bot_color = color_for_seat(play_as, orientation)
+                        if current_board.turn == bot_color:
+                            plan, decision = plan_screen_move(
+                                current_board, seat=play_as, orientation=orientation
+                            )
+                            if not decision.allowed:
+                                raise ValueError(decision.reason)
+                            if mouse_controller is None:
+                                from .mouse_control import WindowMouseController
+                                mouse_controller = WindowMouseController(
+                                    hwnd, frame.shape[1], frame.shape[0]
+                                )
+                            import chess
+                            move = mouse_controller.execute_uci(
+                                current_board, plan.uci, selector.region, orientation
+                            )
+                            expected = current_board.copy()
+                            expected.push(move)
+                            expected_position_key = position_key(expected)
+                            expected_verify_after = time.monotonic() + 1.25
+                            current_board = None
+                            latest_predictions = None
+                            legal_targets = []
+                            selector.legal_targets = []
+                            selector.selected_square = None
+                            selector.mouse_armed = False
+                            last_recognition = 0.0
+                            selector.message = f"ROOKI PLAYED {plan.san}; verifying the board..."
+                    except Exception as exc:
+                        auto_paused = True
+                        selector.mouse_armed = False
+                        selector.message = f"AUTO-PLAY PAUSED: {exc}"
+
+                if selector.requested_move is not None:
+                    source, destination = selector.requested_move
+                    selector.requested_move = None
+                    if not enable_mouse:
+                        selector.message = "Mouse control is disabled; restart with --enable-mouse"
+                    elif not selector.mouse_armed:
+                        selector.message = "Mouse is disarmed - press M before choosing a destination"
+                    elif current_board is None or selector.region is None:
+                        selector.message = "Cannot move: waiting for a valid recognized board"
+                    else:
+                        try:
+                            if mouse_controller is None:
+                                from .mouse_control import WindowMouseController
+                                mouse_controller = WindowMouseController(
+                                    hwnd, frame.shape[1], frame.shape[0]
+                                )
+                            import chess
+                            uci = f"{source}{destination}"
+                            move = mouse_controller.execute_uci(
+                                current_board, uci, selector.region, orientation
+                            )
+                            expected = current_board.copy()
+                            expected.push(move)
+                            expected_position_key = position_key(expected)
+                            expected_verify_after = time.monotonic() + 1.25
+                            turn = "black" if turn == "white" else "white"
+                            current_board = None
+                            latest_predictions = None
+                            legal_targets = []
+                            selector.legal_targets = []
+                            selector.selected_square = None
+                            selector.mouse_armed = False
+                            last_recognition = 0.0
+                            selector.message = f"Sent {uci}; checking that the board updated"
+                        except Exception as exc:
+                            selector.mouse_armed = False
+                            selector.message = f"Move cancelled: {exc}"
                 if latest_predictions is not None:
                     cv2.putText(frame, position_message, (14, 153), cv2.FONT_HERSHEY_SIMPLEX,
                                 0.48, (100, 255, 150), 1, cv2.LINE_AA)
@@ -319,6 +560,33 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 legal_targets = []
                 selector.drag_start = selector.drag_end = None
                 selector.message = "Selection cleared - drag around the full 8x8 board"
+            elif key == ord("t"):
+                turn = "black" if turn == "white" else "white"
+                board_tracker.reset()
+                auto_paused = False
+                current_board = None
+                selector.mouse_armed = False
+                selector.selected_square = None
+                selector.legal_targets = []
+                selector.message = f"Manual re-sync: assuming {turn} to move; press T again to toggle"
+            elif key == ord("m") and enable_mouse:
+                if expected_position_key is not None:
+                    selector.mouse_armed = False
+                    selector.message = "Waiting for the previous move to be verified"
+                else:
+                    selector.mouse_armed = not selector.mouse_armed
+                    selector.message = "MOUSE ARMED - click a legal destination" if selector.mouse_armed else "Mouse disarmed"
+            elif key == ord("p"):
+                selector.mouse_armed = False
+                selector.requested_move = None
+                auto_paused = True
+                selector.message = "PAUSED - auto-play and mouse disarmed"
+            elif key == ord("u") and auto_play:
+                if board_tracker.desynchronized or expected_position_key is not None:
+                    selector.message = "Cannot resume: resolve board sync / move verification first"
+                else:
+                    auto_paused = False
+                    selector.message = "AUTO-PLAY RESUMED"
             elif key == ord("s"):
                 if frame is None:
                     selector.message = "No browser frame available yet"
@@ -339,28 +607,73 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             control.wait()
         cv2.destroyAllWindows()
 
+    closed_by_capture = capture_closed.is_set()
     if selector.region:
         r = selector.region
         print(f"Selected board (window-relative): left={r.left}, top={r.top}, "
               f"width={r.width}, height={r.height}")
-        print("Window capture and board geometry are ready. Piece recognition comes next.")
+        print("Window capture, board recognition, legal moves, and guarded mouse control are ready.")
     else:
         print("No board region selected.")
+    return closed_by_capture
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Rooki v0.3.3 occlusion-independent Windows application capture"
+        description="Rooki v1.2.2 screen-first autonomous chess streamer"
     )
     parser.add_argument("--fps", type=int, default=12, help="Preview rate, 1-60 (default: 12)")
     parser.add_argument("--window-title", help="Select a visible window by title substring")
     parser.add_argument("--screenshot", type=Path,
                         help="Path used when you press S to save the current browser frame.")
-    parser.add_argument("--samples", type=Path, help="Calibration JSON created by rooki.calibrate.")
+    parser.add_argument("--samples", type=Path, action="append", help="Calibration JSON profile; repeat to combine multiple chess themes.")
     parser.add_argument("--turn", choices=("white", "black"), default="white",
                         help="Side to move in the visible position.")
+    parser.add_argument("--enable-mouse", action="store_true",
+                        help="Enable guarded manual mouse moves (still disarmed until M is pressed).")
+    parser.add_argument("--auto-play", action="store_true",
+                        help="Automatically play the assigned side on a stable, calibrated practice board.")
+    parser.add_argument("--no-checkpoint", action="store_true",
+                        help="Disable crash-recovery checkpoint writes.")
+    parser.add_argument("--checkpoint", type=Path, default=Path("data/rooki_session.json"),
+                        help="Path for the local session checkpoint.")
+    parser.add_argument("--reconnect", action="store_true",
+                        help="Reconnect capture after the selected window closes or capture errors occur.")
+    parser.add_argument("--no-auto-detect", action="store_true",
+                        help="Disable automatic board localization and select the board manually.")
+    parser.add_argument("--play-as", choices=("top", "bottom", "white", "black"), default="top",
+                        help="Rooki's seat/color; top is the default because the human is usually bottom.")
     args = parser.parse_args()
-    run_live_preview(args.fps, args.screenshot, args.window_title, args.samples, args.turn)
+    if args.reconnect and not args.window_title:
+        parser.error("--reconnect requires --window-title so recovery can select the same window unattended.")
+
+    def run_once() -> bool:
+        return run_live_preview(
+            args.fps, args.screenshot, args.window_title, args.samples,
+            args.turn, args.enable_mouse, args.auto_play, args.play_as,
+            not args.no_auto_detect,
+            None if args.no_checkpoint else args.checkpoint,
+        )
+
+    if not args.reconnect:
+        run_once()
+        return
+
+    backoff = ReconnectBackoff()
+    while True:
+        try:
+            disconnected = run_once()
+            if not disconnected:
+                break
+            backoff.reset()
+        except KeyboardInterrupt:
+            print("Reconnect supervisor stopped by user.")
+            break
+        except Exception as exc:
+            print(f"Capture session interrupted: {exc}")
+        delay = backoff.next_delay()
+        print(f"Retrying capture in {delay:.0f}s. Press Ctrl+C to stop.")
+        time.sleep(delay)
 
 
 if __name__ == "__main__":

@@ -4,15 +4,30 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rooki-chess-streamer"
-version = "0.4.0"
-description = "Rooki.exe beginner chess streamer prototype"
+version = "1.2.2"
+description = "Rooki.exe interactive chess streamer"
 requires-python = ">=3.10"
 dependencies = [
     "python-chess>=1.999,<2.0",
     "opencv-python>=4.9,<5.0",
     "numpy>=1.26,<3.0",
-    "windows-capture>=2.0.1,<3.0",
+    "windows-capture>=2.0.1,<3.0; sys_platform == 'win32'",
+    "pyautogui>=0.9.54,<1.0; sys_platform == 'win32'",
 ]
+
+[project.optional-dependencies]
+voice = [
+    "vosk>=0.3.45,<1.0",
+    "sounddevice>=0.4.6,<1.0",
+    "pyttsx3>=2.90,<3.0",
+    "keyboard>=0.13.5,<1.0",
+]
+twitch = [
+    "websockets>=13,<16",
+]
+
+[project.scripts]
+rooki-check = "rooki.diagnostics:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,148 +1,124 @@
-# Rooki.exe — v0.4 Piece Recognition & Legal Chess Moves
+# Rooki.exe — v1.2.2 screen-first autonomous chess streamer
 
-## v0.4 foundation
+> Every move is a lesson. Every loss is a level up.
 
-- Adds a calibrated OpenCV/HOG recognizer for the active chess-piece theme. It uses labelled square examples rather than claiming one template works across all themes.
-- Predictions include confidence and an ambiguity rejection threshold. Uncertain squares remain unknown instead of being silently guessed.
-- Adds position construction and validation with python-chess, including legal destination-square and SAN move helpers.
-- Supports mid-game positions: the recognizer reads the visible arrangement; it does not require the normal starting position.
+Rooki is a beginner-style chess streamer project with a deliberately imperfect live move policy,
+a post-game Stockfish coach, desktop board vision, offline voice, Twitch chat controls,
+persistent memory, and a local OBS overlay.
 
-### Calibrate a piece theme
+## Quick setup
 
-1. Save a screenshot from the vision preview with **S**.
-2. Use the screenshot's board rectangle coordinates and run:
+1. Install the project in a Windows PowerShell virtual environment:
 
-~~~powershell
-python -m rooki.calibrate --image data\\rooki-window-capture.png --left 200 --top 100 --size 640
-~~~
+   ```powershell
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   pip install -e ".[voice,twitch]"
+   ```
 
-3. Click sample squares and press the matching label key: `.` for empty, lowercase `p n b r q k` for black pieces, uppercase `P N B R Q K` for white pieces. Repeat with several examples of every piece and empty squares, ideally from different board positions. Press **Q** to save `data/piece_samples.json`.
+2. Run `python -m rooki.diagnostics` and make sure the Windows capture and mouse dependencies are available.
+3. Start screen vision with `python -m rooki.vision` and choose your browser window. Rooki now attempts conservative automatic board detection; drag a rectangle manually if it cannot find the board or needs correction.
+4. Press **S** to save a board screenshot. On exit, note the printed board left/top/size values.
+5. Calibrate the visible board theme with the screenshot coordinates:
 
-Calibration must match the site's current board theme and piece set. Recalibrate when the theme changes. For reliable results, collect multiple samples per class; if a square is ambiguous it should be treated as unknown.
+   ```powershell
+   python -m rooki.calibrate --image data/rooki-window-capture.png --left LEFT --top TOP --size SIZE
+   ```
 
-### Legal move engine
+   Click examples of every piece and empty squares, then press the matching label key:
+   `.` empty, lowercase letters black, uppercase letters white. The calibrator reports
+   per-symbol sample counts and missing labels as you go; aim for at least three varied
+   examples per symbol across the current theme, then press **Q** to save.
+6. Start autonomous screen play on a permitted local practice/analysis board:
 
-`rooki.legal_moves` accepts a recognized square-to-piece map and validates it with python-chess:
+   ```powershell
+   python -m rooki.vision --samples data/piece_samples.json --auto-play --play-as top
+   ```
 
-~~~python
+   Rooki assumes the human is at the bottom and plays the top side by default. Use
+   `--play-as bottom`, `--play-as white` or `--play-as black` to change her side.
+   Press **P** to pause, **U** to resume, **T** to reset/re-sync, and **Q** to quit.
+   The first observed position defaults to White to move; use `--turn black` if
+   the board is already at a position where Black is to move. Use `--no-auto-detect`\n   to disable automatic localization. Repeat `--samples` to combine multiple theme profiles,\n   for example `--samples data/theme-a.json --samples data/theme-b.json`.\n   Rooki checkpoints the recognized practice position to `data/rooki_session.json`;\n   stale screen capture pauses mouse/auto-play controls. Promotion selection sends the\n   corresponding q/r/b/n key and still requires visual move verification.
+
+## v1.0 voice, personality and memory
+
+- TTS uses installed system voices locally; no cloud TTS provider or per-character fee.
+- Automatic voice selection prefers feminine-sounding Windows voices such as Zira/Jenny when installed.
+- Tune `ROOKI_TTS_VOICE`, `ROOKI_TTS_RATE` and `ROOKI_TTS_VOLUME` in `.env`.
+- Vosk speech recognition is also local/offline.
+- Routine personality dialogue is deterministic and makes no LLM API calls.
+- Expressive mood reactions drive local TTS pacing and the animated OBS avatar: excited captures, dramatic checks, smug castling, heartbreak on losses, and crown-worthy wins.
+- Optional future LLM settings default to disabled, temperature 0.85 and a 120-token output cap.
+  Temperature affects text-generation randomness, not TTS pitch.
+
+See [configuration](docs/CONFIGURATION.md) for voice and cost details.
+
+## Platform and play boundaries
+
+Rooki's primary play path is screen vision and local mouse control; no Lichess or Chess.com API is required. Use only local practice/analysis boards or environments where automation is explicitly permitted. Never automate rated human games or bypass platform protections.
+
+## Move-quality analysis (v1.3 work in progress)
+
+Rooki's local strategy can compare a legal move with the best move found by the
+same bounded search. This is intended for coaching and post-game review; the
+centipawn thresholds are practical labels, not a promise of engine-grade analysis.
+
+```python
 import chess
-from rooki.legal_moves import board_from_recognition, legal_destinations
+from rooki.strategy import StrategicBrain
 
-pieces = {"e1": "K", "e8": "k", "e2": "P", "d7": "p"}
-board = board_from_recognition(pieces, turn="white")
-print(legal_destinations(board, "e2"))  # ['e3', 'e4']
-~~~
+board = chess.Board()
+move = chess.Move.from_uci("e2e4")
+report = StrategicBrain(depth=2).analyze_move(board, move)
+print(report.severity, report.centipawn_loss, report.best_move_uci)
+```
 
-The visible board alone cannot reveal castling history or en-passant rights. Those special rights are therefore not assumed for an arbitrary mid-game screenshot.
+The analysis is read-only: it does not change the supplied board. It rejects
+illegal moves and lets callers tune the inaccuracy, mistake and blunder thresholds.
 
-## v0.3.3 Window Capture
+## v1.2 reliability and strategy upgrades\n\n- Automatic board localization looks for a large, near-square board boundary and keeps manual drag selection as a fallback. It is conservative and may need manual correction on unusual layouts.\n- Multiple calibration JSON profiles can be combined with repeated `--samples` flags to cover more than one piece set/theme. Add labelled examples for each theme; this is not universal zero-shot recognition.\n- The autonomous player now defaults to a bounded alpha-beta strategy with material, piece activity, pawn advancement, king safety and tactical lookahead. Stockfish remains the stronger post-game coach.\n- Board tracking can recover a unique two-ply missed transition; ambiguous or longer gaps still stop for manual re-sync.\n- Promotion moves use the matching q/r/b/n keyboard input after the drag. This depends on the chess UI accepting keyboard promotion; the board verifier remains authoritative and pauses if the resulting position cannot be confirmed.\n- Session checkpoints are atomically saved locally and validated by replaying legal move history. A stale-frame watchdog pauses controls rather than continuing blindly.\n- Run `python -m rooki.stream_smoke` for an offline chess → personality → OBS overlay → checkpoint smoke test. This does not contact Twitch or any chess website.\n\n## What v1.0 improves
 
-Rooki is a beginner-style chess streamer prototype for Windows 11. Stockfish remains a *post-game coach*, not the live move chooser.
+- Adds a searchable local notebook for preferences, facts and memorable moments, with additive SQLite migration so existing game archives survive.
+- Rooki now has playful creator-style reactions, chat prompts, a training-arc voice and a memory recap.
+- Lichess sessions connect the personality to the same local notebook; a notebook failure never interrupts a game.
+- Board vision requires two consecutive matching recognized positions, infers turns from legal one-move transitions, and now supports autonomous mouse play on the assigned side.
+- Piece recognition combines shape and HSV color cues to better distinguish light and dark pieces in a calibrated theme.
+- Mouse control rejects coordinates outside the captured window before moving the desktop pointer.
+- Keeps the OBS overlay local-only and the Lichess adapter on official Bot API endpoints.
 
-## What v0.3.3 adds
+### Local notebook
 
-- Captures a selected application window using Windows Graphics Capture (WGC), rather than grabbing the whole monitor.
-- The browser can remain visible even when the Rooki preview window overlaps it; the preview is not part of the browser's captured image.
-- Lists visible application windows and lets you choose the browser, or accepts a title substring with --window-title.
-- Keeps live board selection, grid overlay, orientation toggle, and screenshot saving.
-- Uses a native Windows capture pipeline; the browser must remain restored and not minimized.
+Rooki stores her notebook in `data/rooki_memory.sqlite3` on your PC. It is not uploaded to the repository. Memory supports categories, importance, confidence, search, a recent-moments journal, and explicit forgetting by memory ID. Use `python -m rooki.notebook stats`, `python -m rooki.notebook list`, `python -m rooki.notebook remember "Likes playful commentary" --category preference`, or `python -m rooki.notebook --help`.
 
-This removes the old preview-window masking workaround. There should be no gray patch where the preview overlaps the browser.
+## Supported play surfaces
 
-## What v0.3.2 adds
+- **Screen-first play:** reads the selected browser window, recognizes a calibrated board theme, validates legal moves, and uses guarded mouse drags. It is the primary route; no chess-site API is involved.
+- **Lichess:** the old official Bot API adapter remains optional, but is no longer the primary gameplay path.
+- **Browser vision:** captures a selected browser window and reads a calibrated board theme; intended for local practice and analysis boards where automation is permitted. Automatic board localization is conservative; piece recognition still requires labelled calibration profiles and refuses uncertain positions.
+- **Chess.com:** use vision only on practice/analysis boards where automation is permitted. Do not automate rated human games or bypass site protections.
 
-- Converts all 64 selected screen cells into algebraic chess-square coordinates.
-- Supports both white-bottom and black-bottom board orientations.
-- Labels each square live in the preview; press **O** to flip the coordinate overlay.
-- Adds reusable square-cropping and screen/chess coordinate mapping helpers.
+## Twitch chat integration
 
-This is geometry/orientation only, not automatic piece recognition. Orientation is still selected manually with **O**.
+Rooki can connect to Twitch using EventSub WebSocket and Helix chat APIs:
+- Viewers can use `!rooki status` and `!rooki help`.
+- Only the broadcaster or a moderator can use `!rooki pause` and `!rooki resume`.
 
-## What v0.3.1 adds
+Install the optional WebSocket dependency with `pip install -e ".[twitch]"`. Keep Twitch tokens private.
 
-- Continuous desktop capture and a live OpenCV preview.
-- Non-blocking click-and-drag board selection.
-- Live 8x8 grid overlay and keyboard controls.
+## Safety and privacy
 
-Automatic turn detection, live legal-move overlay integration, mouse control, and voice are upcoming steps.
-
-## Windows 11 setup
-
-~~~powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -e .
-~~~
-
-If activation is blocked in this terminal:
-
-~~~powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\.venv\Scripts\Activate.ps1
-~~~
-
-## Try live window vision
-
-1. Open your chessboard in Chrome, Edge, or another browser.
-2. Make sure the browser is restored (not minimized).
-3. Run python -m rooki.vision.
-4. Choose your browser from the numbered window list.
-5. The Rooki preview opens. Move it over the browser: the captured browser image should remain complete.
-6. Drag around the complete 8x8 board and check that the green grid aligns with the squares.
-
-You can skip the window list by passing part of the browser title:
-
-~~~powershell
-python -m rooki.vision --window-title "Chess.com"
-python -m rooki.vision --window-title "Lichess"
-python -m rooki.vision --fps 8
-python -m rooki.vision --screenshot data\test-capture.png
-~~~
-
-Controls:
-- **O** — toggle coordinate orientation between White-at-bottom and Black-at-bottom.
-- **Q** or **ESC** — close the preview.
-- **R** — clear the board selection.
-- **S** — save the current browser frame to data\rooki-window-capture.png.
-
-If the browser is minimized, Windows may stop delivering frames. It can be covered by other windows, but keep it open and restored.
-
-## Existing chess player
-
-Set your Stockfish path before launching the console game:
-
-~~~powershell
-$env:STOCKFISH_PATH = "C:\Tools\Stockfish\stockfish-windows-x86-64-avx2.exe"
-python -m rooki
-~~~
-
-## Important boundaries
-
-- Live vision captures a selected application window and overlays a manually selected board rectangle. It does not yet draw recognized pieces or legal-move destinations on the live preview, click, drag, or interact with a chess website. The v0.4 recognition and legal-move modules are available as a separate foundation.
-- Screen capture can include private information. Select only the intended browser window and save screenshots only when needed.
-- Test on a local board first. Any future automated play must respect the chess platform's rules and permissions.
-- Rooki's live move chooser remains intentionally weak and does not consult Stockfish.
-
-## Next v0.4 steps
-
-1. Connect calibrated recognition to the live preview and show confidence/uncertain squares.
-2. Add click-a-piece legal-destination highlights using the validated python-chess position.
-3. Improve automatic turn inference and recognize moves over time.
-4. Add safe move execution only in permitted test environments.
-
-## Next v0.3 steps
-
-1. Add automatic piece recognition and infer board orientation / whose turn from the observed position.
-2. Synchronize the recognized position with python-chess.
-3. Add guarded mouse control with explicit pause/stop and move verification.
-4. Add wake-word ("Hey Rooki") and F2 push-to-talk voice input.
-5. Add local speech output, game commands, session corrections, and a central safety controller.
-
-## Troubleshooting
-
-- Missing cv2 or windows_capture: activate .venv and run pip install -e .
-- No frames appear: make sure the selected browser is open and not minimized; choose the actual browser window rather than a launcher or settings dialog.
-- Capture feels slow: lower the rate with --fps 8.
-- Stockfish not found: check $env:STOCKFISH_PATH.
+- Piece recognition requires calibration against the active board theme and refuses uncertain positions.
+- Mouse moves are opt-in, disarmed by default, and limited to legal moves from the currently recognized position.
+- Screen capture can include private information. Select only the intended browser window.
 - Never commit Twitch tokens, API keys, private screenshots, or local database files.
+
+
+For supervised reconnect during an allowed practice session, launch with a stable window-title substring, for example:
+
+```powershell
+python -m rooki.vision --window-title "Chrome" --samples data/piece_samples.json --auto-play --play-as top --reconnect
+```
+
+Rooki retries capture with a 1, 2, 4... second backoff capped at 30 seconds. Reconnection restores the saved legal history only when the visible placement, requested side-to-move, and selected window title match. A mismatch starts a fresh tracked position and requires normal synchronization checks.
