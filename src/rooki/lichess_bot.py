@@ -1,0 +1,283 @@
+"""Official Lichess Bot API adapter for Rooki.
+
+Only Bot accounts can use these endpoints. Tokens are read from the environment;
+never put credentials in source code or commit them.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+import json
+import os
+import re
+import sys
+from typing import Callable, Iterator
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
+from urllib.request import Request, urlopen
+
+import chess
+
+from .autonomous import AutonomousPlayer, MovePlan
+
+
+class LichessAPIError(RuntimeError):
+    """An HTTP/API error returned by Lichess."""
+
+
+class LichessAPI:
+    def __init__(self, token: str, *, base_url: str = "https://lichess.org",
+                 opener: Callable = urlopen, timeout: float = 30.0) -> None:
+        if not token or not token.strip():
+            raise ValueError("A Lichess API token is required.")
+        self._token = token.strip()
+        self.base_url = base_url.rstrip("/")
+        self._opener = opener
+        self.timeout = timeout
+
+    def _request(self, method: str, path: str, data: dict | None = None):
+        body = urlencode(data).encode("utf-8") if data is not None else None
+        request = Request(
+            self.base_url + path,
+            data=body,
+            method=method,
+            headers={
+                "Authorization": f"Bearer {self._token}",
+                "Accept": "application/json",
+                "User-Agent": "Rooki-Chess-Streamer/0.6",
+                **({"Content-Type": "application/x-www-form-urlencoded"} if body is not None else {}),
+            },
+        )
+        try:
+            return self._opener(request, timeout=self.timeout)
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise LichessAPIError(f"Lichess returned HTTP {exc.code}: {detail}") from exc
+        except URLError as exc:
+            raise LichessAPIError(f"Could not reach Lichess: {exc.reason}") from exc
+
+    def request_json(self, method: str, path: str, data: dict | None = None) -> dict:
+        with self._request(method, path, data) as response:
+            raw = response.read()
+        if not raw:
+            return {}
+        try:
+            result = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise LichessAPIError("Lichess returned an invalid JSON response.") from exc
+        if not isinstance(result, dict):
+            raise LichessAPIError("Lichess returned an unexpected response shape.")
+        return result
+
+    def stream_json(self, path: str) -> Iterator[dict]:
+        request = Request(
+            self.base_url + path,
+            headers={
+                "Authorization": f"Bearer {self._token}",
+                "Accept": "application/x-ndjson",
+                "User-Agent": "Rooki-Chess-Streamer/0.6",
+            },
+        )
+        try:
+            response = self._opener(request, timeout=None)
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise LichessAPIError(f"Lichess returned HTTP {exc.code}: {detail}") from exc
+        except URLError as exc:
+            raise LichessAPIError(f"Could not connect to Lichess stream: {exc.reason}") from exc
+
+        try:
+            for raw_line in response:
+                line = raw_line.decode("utf-8").strip() if isinstance(raw_line, bytes) else raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise LichessAPIError("Lichess sent malformed NDJSON.") from exc
+                if isinstance(event, dict):
+                    yield event
+        finally:
+            response.close()
+
+    def account(self) -> dict:
+        return self.request_json("GET", "/api/account")
+
+    def accept_challenge(self, challenge_id: str) -> dict:
+        return self.request_json("POST", f"/api/challenge/{quote(challenge_id, safe='')}/accept", {})
+
+    def decline_challenge(self, challenge_id: str) -> dict:
+        return self.request_json("POST", f"/api/challenge/{quote(challenge_id, safe='')}/decline", {})
+
+    def make_move(self, game_id: str, uci: str) -> dict:
+        try:
+            chess.Move.from_uci(uci)
+        except ValueError as exc:
+            raise ValueError(f"Invalid UCI move: {uci!r}") from exc
+        return self.request_json(
+            "POST",
+            f"/api/bot/game/{quote(game_id, safe='')}/move/{quote(uci, safe='')}",
+            {},
+        )
+
+    def stream_events(self) -> Iterator[dict]:
+        return self.stream_json("/api/stream/event")
+
+    def stream_game(self, game_id: str) -> Iterator[dict]:
+        return self.stream_json(f"/api/bot/game/stream/{quote(game_id, safe='')}")
+
+
+@dataclass(frozen=True)
+class LichessGame:
+    game_id: str
+    board: chess.Board
+    player_color: bool
+    status: str
+
+
+def board_from_lichess_state(initial_fen: str, moves: str) -> chess.Board:
+    """Rebuild an authoritative board from Lichess' initial FEN and UCI move list."""
+    board = chess.Board() if initial_fen in ("", "startpos", None) else chess.Board(initial_fen)
+    for uci in moves.split():
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError as exc:
+            raise LichessAPIError(f"Invalid move in Lichess game stream: {uci}") from exc
+        if move not in board.legal_moves:
+            raise LichessAPIError(f"Lichess stream contains an illegal move: {uci}")
+        board.push(move)
+    return board
+
+
+def game_from_full_event(event: dict, username: str) -> LichessGame:
+    if event.get("type") != "gameFull":
+        raise ValueError("Expected a gameFull event.")
+    white = event.get("white") or {}
+    black = event.get("black") or {}
+    username = username.casefold()
+    if str(white.get("id", "")).casefold() == username:
+        color = chess.WHITE
+    elif str(black.get("id", "")).casefold() == username:
+        color = chess.BLACK
+    else:
+        raise LichessAPIError("The authenticated account is not a player in this game.")
+    state = event.get("state") or {}
+    board = board_from_lichess_state(event.get("initialFen", "startpos"), state.get("moves", ""))
+    return LichessGame(event["id"], board, color, state.get("status", "started"))
+
+
+class LichessBotAdapter:
+    """Challenge-only Bot API runner using Rooki's shared beginner move planner."""
+
+    def __init__(self, api: LichessAPI, *, allow_users: set[str],
+                 player: AutonomousPlayer | None = None,
+                 on_message: Callable[[str], None] = print) -> None:
+        self.api = api
+        self.allow_users = {name.casefold() for name in allow_users}
+        self.player = player or AutonomousPlayer()
+        self.on_message = on_message
+
+    @staticmethod
+    def _casual_standard_challenge(challenge: dict) -> bool:
+        return (
+            challenge.get("rated") is False
+            and (challenge.get("variant") or {}).get("key") == "standard"
+            and challenge.get("speed") != "ultraBullet"
+        )
+
+    def run_game(self, game_id: str, username: str) -> None:
+        initial_fen = "startpos"
+        player_color = None
+        last_planned_position = None
+
+        for event in self.api.stream_game(game_id):
+            kind = event.get("type")
+            if kind == "gameFull":
+                game = game_from_lichess_state_event(event, username)
+                initial_fen = event.get("initialFen", "startpos")
+                player_color = game.player_color
+                state = event.get("state") or {}
+            elif kind == "gameState" and player_color is not None:
+                state = event
+            elif kind in {"chatLine", "opponentGone"}:
+                continue
+            else:
+                continue
+
+            status = state.get("status", "started")
+            if status != "started" or player_color is None:
+                if status != "started":
+                    self.on_message(f"Game {game_id} finished: {status}")
+                    return
+                continue
+
+            board = board_from_lichess_state(initial_fen, state.get("moves", ""))
+            if board.is_game_over() or board.turn != player_color:
+                continue
+            current_key = (board.fen(), board.turn)
+            if current_key == last_planned_position:
+                continue
+
+            plan: MovePlan = self.player.plan_move(
+                board, "white" if player_color == chess.WHITE else "black"
+            )
+            # Guard against stale state immediately before submitting.
+            if (board.fen(), board.turn) != current_key:
+                continue
+            self.api.make_move(game_id, plan.uci)
+            last_planned_position = current_key
+            self.on_message(f"Rooki plays {plan.san} ({plan.uci})")
+
+    def run(self) -> None:
+        account = self.api.account()
+        username = account.get("id")
+        if not username:
+            raise LichessAPIError("Could not read the authenticated Lichess username.")
+        self.on_message(f"Connected to Lichess as {username}.")
+        if not self.allow_users:
+            raise ValueError("No challenge allow-list configured. Add --allow-user USER before running.")
+
+        self.on_message("Waiting for casual standard challenges from approved users...")
+        for event in self.api.stream_events():
+            if event.get("type") != "challenge":
+                continue
+            challenge = event.get("challenge") or {}
+            challenge_id = challenge.get("id")
+            challenger = (challenge.get("challenger") or {}).get("id", "").casefold()
+            if not challenge_id:
+                continue
+            if challenger not in self.allow_users or not self._casual_standard_challenge(challenge):
+                self.api.decline_challenge(challenge_id)
+                self.on_message(f"Declined challenge {challenge_id} (not allow-listed or not eligible).")
+                continue
+            self.api.accept_challenge(challenge_id)
+            self.on_message(f"Accepted casual challenge from {challenger}.")
+            self.run_game(challenge_id, username)
+
+
+def game_from_lichess_state_event(event: dict, username: str) -> LichessGame:
+    """Small named wrapper kept separate to make the stream's initial event explicit."""
+    return game_from_full_event(event, username)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run Rooki as an official Lichess Bot API account.")
+    parser.add_argument("--allow-user", action="append", default=[],
+                        help="Lichess username allowed to challenge Rooki (repeatable).")
+    parser.add_argument("--token-env", default="LICHESS_BOT_TOKEN",
+                        help="Environment variable containing a bot:play token.")
+    args = parser.parse_args()
+    token = os.environ.get(args.token_env)
+    if not token:
+        parser.error(f"Set {args.token_env} to a Lichess bot:play token first.")
+    try:
+        LichessBotAdapter(LichessAPI(token), allow_users=set(args.allow_user)).run()
+    except KeyboardInterrupt:
+        print("\nRooki: Okay, I'm taking a break!")
+    except (LichessAPIError, ValueError) as exc:
+        print(f"Rooki could not start: {exc}", file=sys.stderr)
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
