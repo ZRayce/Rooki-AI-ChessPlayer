@@ -317,17 +317,32 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         capture_closed.set()
 
     control = None
-    cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
-    cv2.setMouseCallback(WINDOW_NAME, selector.on_mouse)
     controls = None
     preview_visible = not hide_preview
+    preview_created = False
+
+    def open_preview() -> None:
+        nonlocal preview_created
+        if not preview_created:
+            cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
+            cv2.setMouseCallback(WINDOW_NAME, selector.on_mouse)
+            preview_created = True
+
+    def close_preview() -> None:
+        nonlocal preview_created
+        if preview_created:
+            cv2.destroyWindow(WINDOW_NAME)
+            preview_created = False
+
+    # In compact mode, do not create an invisible OpenCV window. Some OpenCV
+    # backends leave a blank, focus-stealing window behind even when VISIBLE=0.
+    if preview_visible:
+        open_preview()
     if floating_controls:
         from .floating_controls import FloatingControls
         controls = FloatingControls()
         controls.start()
         controls.set_status("Watching " + selected_title)
-    if not preview_visible:
-        cv2.setWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE, 0)
     print(f"Capturing window: {selected_title}")
     print("WGC capture is independent of preview overlap.")
     if auto_detect:
@@ -389,10 +404,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         selector.message = f"Orientation set to {orientation}"
                     elif command == "toggle_preview":
                         preview_visible = not preview_visible
-                        cv2.setWindowProperty(
-                            WINDOW_NAME, cv2.WND_PROP_VISIBLE,
-                            1 if preview_visible else 0,
-                        )
+                        if preview_visible:
+                            open_preview()
+                        else:
+                            close_preview()
                 if stop_requested:
                     break
             if callback_errors:
