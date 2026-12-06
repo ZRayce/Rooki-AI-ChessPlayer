@@ -93,3 +93,7 @@ guessing.
 
 Run `python -m rooki.lichess_bot --overlay` in a normal terminal. On first launch, Rooki prompts for one or more separate Lichess usernames and stores them in `data/lichess_allowlist.json`. The file is local and ignored by Git. Later launches do not prompt again. Add another trusted account with `--allow-user USERNAME`; the new account is merged into the saved list. Use `--allowlist-file PATH` to choose a different local file. If the saved file is missing or invalid, Rooki fails closed rather than accepting challenges from everyone.
 \n\nRun `python -m rooki.stream_smoke` for an offline end-to-end check of legal move planning, personality output, the local OBS overlay, and checkpoint restore. It does not contact Twitch or a chess website.\n
+
+### Capture reconnect and checkpoint validation
+
+Use `--reconnect --window-title "Chrome"` to retry capture when the selected practice window closes or the capture session errors. The retry delay grows exponentially from one second to a 30-second cap. Press Ctrl+C to stop. This reconnects the capture process; it does not bypass site login, anti-bot controls, or automatically solve an ambiguous board. Checkpoint restoration is accepted only when the visible piece placement, requested side-to-move (`--turn`), and selected window title match the saved session.
