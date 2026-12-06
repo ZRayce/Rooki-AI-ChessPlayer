@@ -15,6 +15,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from .guardrails import trusted_twitch_controller
+
 
 class TwitchAPIError(RuntimeError):
     pass
@@ -122,9 +124,7 @@ class TwitchChatClient:
 
         user_id = str(event.get("chatter_user_id", ""))
         badges = event.get("badges") or []
-        is_moderator = user_id == self.broadcaster_id or any(
-            badge.get("set_id") in {"moderator", "broadcaster"} for badge in badges
-        )
+        is_moderator = trusted_twitch_controller(user_id, self.broadcaster_id, badges)
 
         if command == "help":
             return "Commands: !rooki status | !rooki pause | !rooki resume"
