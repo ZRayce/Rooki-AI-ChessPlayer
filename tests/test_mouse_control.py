@@ -13,7 +13,7 @@ class MouseControlTests(unittest.TestCase):
         controller.gui = gui
         board = chess.Board()
         with self.assertRaisesRegex(ValueError, "illegal"):
-            controller.execute_uci("e2e5", None, None)
+            controller.execute_uci(board, "e2e5", None)
         gui.moveTo.assert_not_called()
 
     def test_rejects_invalid_uci(self):
