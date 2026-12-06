@@ -307,7 +307,12 @@ class LichessBotAdapter:
                         board, state, white_name=white_name, black_name=black_name,
                         memory=self.memory, rooki_color=player_color,
                     )
-                    self._say(self.personality.game_end(status))
+                    winner = state.get("winner")
+                    rooki_color_name = "white" if player_color == chess.WHITE else "black"
+                    if winner == rooki_color_name:
+                        self._say(self.personality.victory_reaction())
+                    else:
+                        self._say(self.personality.game_end(status))
                     self._say(f"Saved game #{archived.game_id} to my notebook.")
                     for lesson in archived.lessons:
                         self._say(f"Notebook note: {lesson}")
