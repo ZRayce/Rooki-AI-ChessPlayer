@@ -83,17 +83,13 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str) 
     return preview
 
 
-def _exclude_preview_from_capture(window_name: str) -> bool:
-    """Ask Windows 10/11 to omit the preview window from desktop captures.
-
-    This prevents the recursive mirror/tunnel effect without hiding the window
-    on every frame. Other platforms simply use the normal capture path.
-    """
+def _find_window_rect(window_name: str) -> tuple[int, int, int, int] | None:
+    """Return the preview window's desktop rectangle (left, top, right, bottom)."""
     if __import__("sys").platform != "win32":
-        return False
+        return None
 
     user32 = ctypes.windll.user32
-    hwnd_found = wintypes.HWND()
+    found: list[tuple[int, int, int, int]] = []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def enum_callback(hwnd: wintypes.HWND, _lparam: wintypes.LPARAM) -> bool:
@@ -103,16 +99,45 @@ def _exclude_preview_from_capture(window_name: str) -> bool:
         title = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(hwnd, title, length + 1)
         if title.value == window_name:
-            hwnd_found.value = hwnd
+            rect = wintypes.RECT()
+            if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                found.append((rect.left, rect.top, rect.right, rect.bottom))
             return False
         return True
 
     user32.EnumWindows(enum_callback, 0)
-    if not hwnd_found.value:
-        return False
-    # WDA_EXCLUDEFROMCAPTURE (0x11) is supported on modern Windows 10/11.
-    return bool(user32.SetWindowDisplayAffinity(hwnd_found, 0x11))
+    return found[0] if found else None
 
+
+def _remove_preview_feedback(
+    frame: np.ndarray, monitor_area: dict, window_name: str = WINDOW_NAME
+) -> np.ndarray:
+    """Mask the preview window out of the captured frame to stop recursive feedback.
+
+    Unlike display-affinity flags, masking is applied directly to the pixels MSS
+    returns, so it also works when the capture backend ignores Windows affinity.
+    """
+    rect = _find_window_rect(window_name)
+    if rect is None:
+        return frame
+
+    left, top, right, bottom = rect
+    left -= int(monitor_area["left"])
+    right -= int(monitor_area["left"])
+    top -= int(monitor_area["top"])
+    bottom -= int(monitor_area["top"])
+
+    height, width = frame.shape[:2]
+    x0, x1 = max(0, left), min(width, right)
+    y0, y1 = max(0, top), min(height, bottom)
+    if x1 <= x0 or y1 <= y0:
+        return frame
+
+    clean = frame.copy()
+    clean[y0:y1, x0:x1] = (24, 24, 24)
+    cv2.putText(clean, "ROOKI PREVIEW", (x0 + 12, min(y1 - 12, y0 + 28)),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.65, (150, 150, 150), 1, cv2.LINE_AA)
+    return clean
 
 def run_live_preview(monitor: int = 1, fps: int = 12,
                      screenshot: Path | None = None) -> None:
@@ -139,6 +164,7 @@ def run_live_preview(monitor: int = 1, fps: int = 12,
             while True:
                 raw = np.asarray(session.grab(monitor_area))
                 frame = cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
+                frame = _remove_preview_feedback(frame, monitor_area)
                 cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation))
                 key = cv2.waitKey(delay_ms) & 0xFF
                 if key in (ord("q"), 27):
@@ -170,7 +196,7 @@ def run_live_preview(monitor: int = 1, fps: int = 12,
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Rooki v0.3.2.1 clean desktop capture and board orientation")
+    parser = argparse.ArgumentParser(description="Rooki v0.3.2.2 feedback-safe desktop capture and board orientation")
     parser.add_argument("--monitor", type=int, default=1, help="mss monitor index (default: 1)")
     parser.add_argument("--fps", type=int, default=12, help="Preview rate, 1-60 (default: 12)")
     parser.add_argument("--screenshot", type=Path,
