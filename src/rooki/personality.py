@@ -42,11 +42,11 @@ class RookiPersonality:
         ])
 
     def game_end(self, status: str) -> str:
-        if status in {"mate", "resign", "outoftime", "cheat"}:
+        if status in {"mate", "resign", "outoftime", "timeout", "cheat"}:
             return self.rng.choice([
                 "And that's the game! I learned a little more today.",
                 "Game over. Okay, notebook time. What did I miss?",
             ])
-        if status in {"draw", "stalemate", "insufficient", "repetition", " fiftyMoves"}:
+        if status in {"draw", "stalemate", "insufficient", "repetition", "fiftyMoves"}:
             return "A draw! Nobody wins, but I still learned something."
         return f"Game finished: {status}. Let's save the lesson."
