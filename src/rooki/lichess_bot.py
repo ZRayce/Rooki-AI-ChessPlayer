@@ -6,6 +6,7 @@ never put credentials in source code or commit them.
 from __future__ import annotations
 
 import argparse
+import asyncio
 from dataclasses import dataclass
 import json
 import os
@@ -364,6 +365,8 @@ def main() -> None:
                         help="Upgrade this fresh Lichess account to a Bot account, then exit.")
     parser.add_argument("--voice-model", type=Path,
                         help="Path to an extracted Vosk model folder; enables Hey Rooki and F2 voice commands.")
+    parser.add_argument("--twitch", action="store_true",
+                        help="Connect Twitch EventSub chat using TWITCH_* environment variables.")
     args = parser.parse_args()
     token = os.environ.get(args.token_env)
     if not token:
@@ -374,8 +377,28 @@ def main() -> None:
             api.upgrade_account_to_bot()
             print("Lichess account upgraded to Bot account.")
             return
-        LichessBotAdapter(api, allow_users=set(args.allow_user),
-                          voice_model=args.voice_model).run()
+        adapter = LichessBotAdapter(api, allow_users=set(args.allow_user),
+                                     voice_model=args.voice_model)
+        if args.twitch:
+            from .twitch_chat import TwitchChatClient
+            twitch = TwitchChatClient(
+                os.environ.get("TWITCH_CLIENT_ID", ""),
+                os.environ.get("TWITCH_ACCESS_TOKEN", ""),
+                os.environ.get("TWITCH_CHANNEL", ""),
+                on_pause=adapter._paused.set,
+                on_resume=adapter._paused.clear,
+                get_status=lambda: "paused" if adapter._paused.is_set() else "playing",
+                on_message=adapter._say,
+            )
+
+            def run_twitch() -> None:
+                try:
+                    asyncio.run(twitch.run())
+                except Exception as exc:
+                    print(f"Rooki Twitch chat stopped: {exc}", file=sys.stderr)
+
+            threading.Thread(target=run_twitch, daemon=True).start()
+        adapter.run()
     except KeyboardInterrupt:
         print("\nRooki: Okay, I'm taking a break!")
     except (LichessAPIError, ValueError) as exc:
