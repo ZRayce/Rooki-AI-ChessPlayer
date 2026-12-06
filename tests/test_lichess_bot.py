@@ -198,6 +198,101 @@ class LichessBotTests(unittest.TestCase):
         self.assertEqual(adapter.started, ("actual-game-id", "rooki"))
 
 
+
+    def test_multiple_accepted_challenges_are_tracked_independently(self):
+        class FakeEventsAPI:
+            def __init__(self):
+                self.accepted = []
+
+            def account(self):
+                return {"id": "rooki"}
+
+            def stream_events(self):
+                def challenge(challenge_id, user):
+                    return {
+                        "type": "challenge",
+                        "challenge": {
+                            "id": challenge_id, "rated": False,
+                            "variant": {"key": "standard"}, "speed": "rapid",
+                            "challenger": {"id": user},
+                        },
+                    }
+
+                def start(game_id, user):
+                    return {
+                        "type": "gameStart",
+                        "game": {
+                            "id": game_id, "rated": False,
+                            "variant": {"key": "standard"}, "speed": "rapid",
+                            "opponent": {"id": user},
+                        },
+                    }
+
+                return iter([
+                    challenge("challenge-a", "alpha"),
+                    challenge("challenge-b", "beta"),
+                    start("game-b", "beta"),
+                    start("game-a", "alpha"),
+                ])
+
+            def accept_challenge(self, challenge_id):
+                self.accepted.append(challenge_id)
+                return {"ok": True}
+
+            def decline_challenge(self, challenge_id):
+                raise AssertionError("An approved challenge should not be declined")
+
+        class RecordingAdapter(LichessBotAdapter):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.started_games = []
+
+            def run_game(self, game_id, username):
+                self.started_games.append((game_id, username))
+
+        api = FakeEventsAPI()
+        messages = []
+        adapter = RecordingAdapter(
+            api, allow_users={"alpha", "beta"}, on_message=messages.append
+        )
+        adapter.run()
+        self.assertEqual(api.accepted, ["challenge-a", "challenge-b"])
+        self.assertEqual(adapter.started_games, [
+            ("game-b", "rooki"), ("game-a", "rooki")
+        ])
+        self.assertTrue(any("Challenge received from alpha" in m for m in messages))
+        self.assertTrue(any("Challenge received from beta" in m for m in messages))
+
+    def test_challenge_with_missing_challenger_id_is_declined_safely(self):
+        class FakeEventsAPI:
+            def __init__(self):
+                self.declined = []
+
+            def account(self):
+                return {"id": "rooki"}
+
+            def stream_events(self):
+                return iter([{
+                    "type": "challenge",
+                    "challenge": {
+                        "id": "challenge-missing-user",
+                        "rated": False,
+                        "variant": {"key": "standard"},
+                        "speed": "rapid",
+                        "challenger": {"id": None},
+                    },
+                }])
+
+            def decline_challenge(self, challenge_id):
+                self.declined.append(challenge_id)
+
+        messages = []
+        api = FakeEventsAPI()
+        adapter = LichessBotAdapter(api, allow_users={"trusted"}, on_message=messages.append)
+        adapter.run()
+        self.assertEqual(api.declined, ["challenge-missing-user"])
+        self.assertTrue(any("challenger is not allow-listed" in m for m in messages))
+
     def test_voice_pause_and_resume_control_game_state(self):
         adapter = LichessBotAdapter(
             LichessAPI("token", opener=FakeOpener([])),
