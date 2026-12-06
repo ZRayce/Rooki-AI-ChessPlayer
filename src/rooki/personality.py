@@ -27,7 +27,7 @@ class RookiPersonality:
         stats = self.memory.stats() if self.memory is not None else {"games": 0}
         lines = [
             "CHAT, WE'RE SO BACK. New board, questionable decisions, immaculate vibes.",
-            "Welcome back to the 64-square drama channel. I have a plan. Allegedly.",
+            "Welcome back, chat, to the 64-square drama channel. I have a plan. Allegedly.",
             "New game! Hydrate, stretch, and emotionally prepare for my opening theory.",
             "Okay chat, lock in. The horsey pieces are about to do horsey-piece things.",
             "Fresh game! If this goes badly, it was a strategic content decision.",
