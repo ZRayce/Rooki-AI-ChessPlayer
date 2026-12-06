@@ -44,6 +44,11 @@ def main() -> None:
         print(f"{rank}  " + " ".join(cells))
     confident = sum(p.accepted for p in predictions.values())
     print(f"\nConfident squares: {confident}/64")
+    uncertain = [sq for sq, pred in predictions.items() if not pred.accepted]
+    if uncertain:
+        print("Position not validated: uncertain squares: " + ", ".join(uncertain))
+        print("Collect more labelled samples for the active piece theme before using legal moves.")
+        return
     try:
         board = board_from_recognition(accepted, turn=args.turn)
     except ValueError as exc:
