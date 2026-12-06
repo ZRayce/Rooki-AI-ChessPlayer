@@ -51,7 +51,7 @@ class BoardSelector:
 
     def on_mouse(self, event: int, x: int, y: int, _flags: int, _param: object) -> None:
         if event == cv2.EVENT_LBUTTONDOWN:
-            if self.region is not None and self.region.left <= x < self.region.right and self.region.top <= y < self.region.bottom:
+            if (self.region is not None and self.region.left <= x < self.region.right\n                    and self.region.top <= y < self.region.bottom\n                    and not (_flags & cv2.EVENT_FLAG_SHIFTKEY)):
                 col = min(7, int((x - self.region.left) * 8 / self.region.width))
                 row = min(7, int((y - self.region.top) * 8 / self.region.height))
                 clicked_square = screen_square_to_chess(col, row, self.orientation)
@@ -139,7 +139,7 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, 
     )
     cv2.putText(preview, orientation_help, (14, 49),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.48, (120, 235, 165), 1, cv2.LINE_AA)
-    cv2.putText(preview, "1) DRAG around the full 8x8 board   2) Press O if the labels face the wrong way",
+    cv2.putText(preview, "AUTO board detect | SHIFT+DRAG to adjust | O flips coordinates",
                 (14, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (235, 235, 235), 1, cv2.LINE_AA)
     if predictions is not None:
         confident = sum(1 for item in predictions.values() if item.accepted)
@@ -305,7 +305,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     print(f"Capturing window: {selected_title}")
     print("WGC capture is independent of preview overlap.")
     if auto_detect:
-        print("AUTO-DETECT: Rooki will look for a large square chessboard; drag manually if needed.")
+        print("AUTO-DETECT: Rooki looks for a large square board; hold SHIFT and drag to adjust.")
     else:
         print("ON SCREEN: drag around the full 8x8 board to select it manually.")
     print("WHITE bottom = a1 bottom-left. BLACK bottom = h1 bottom-left.")
