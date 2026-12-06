@@ -92,7 +92,7 @@ class StrategicBrain:
         if self._is_draw(board):
             return 0
         in_check = board.is_check()
-        stand_pat = self._evaluate(board)
+        stand_pat = 0.0 if in_check else self._evaluate(board)
         if remaining <= 0:
             if not in_check:
                 return stand_pat
