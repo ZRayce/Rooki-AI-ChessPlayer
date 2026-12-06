@@ -1,0 +1,142 @@
+"""Offline wake-word and push-to-talk voice commands for Rooki."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import queue
+import re
+import threading
+from typing import Callable
+
+
+@dataclass(frozen=True)
+class VoiceCommand:
+    name: str
+    value: str | None = None
+    transcript: str = ""
+
+
+def parse_command(transcript: str) -> VoiceCommand | None:
+    """Turn a recognized sentence into a small, explicit game-control command."""
+    text = re.sub(r"[^a-z0-9' ]+", " ", transcript.casefold())
+    text = " ".join(text.split())
+    if not text:
+        return None
+
+    if re.search(r"\b(pause|stop moving|hold on|wait a second)\b", text):
+        return VoiceCommand("pause", transcript=transcript)
+    if re.search(r"\b(resume|continue|unpause|go ahead)\b", text):
+        return VoiceCommand("resume", transcript=transcript)
+    if re.search(r"\b(status|how are you|whose turn|what is happening)\b", text):
+        return VoiceCommand("status", transcript=transcript)
+    if re.search(r"\b(help|what can you do)\b", text):
+        return VoiceCommand("help", transcript=transcript)
+
+    match = re.search(r"\b(?:you're|you are|play as|be)\s+(white|black)\b", text)
+    if match:
+        return VoiceCommand("set_color", match.group(1), transcript)
+    match = re.search(r"\b(?:i'm|i am)\s+(white|black)\b", text)
+    if match:
+        human_color = match.group(1)
+        rooki_color = "black" if human_color == "white" else "white"
+        return VoiceCommand("set_color", rooki_color, transcript)
+    return None
+
+
+class SpeechOutput:
+    """Small Windows-friendly offline TTS wrapper using pyttsx3/SAPI."""
+
+    def __init__(self, rate: int = 178, volume: float = 0.9) -> None:
+        try:
+            import pyttsx3
+        except ImportError as exc:
+            raise RuntimeError('Install voice support with: pip install -e ".[voice]"') from exc
+        self.engine = pyttsx3.init()
+        self.engine.setProperty("rate", rate)
+        self.engine.setProperty("volume", max(0.0, min(1.0, volume)))
+        self._lock = threading.Lock()
+
+    def speak(self, text: str) -> None:
+        if not text:
+            return
+        with self._lock:
+            self.engine.say(text)
+            self.engine.runAndWait()
+
+
+class VoskVoiceListener:
+    """Listen locally for 'Hey Rooki' or a one-shot F2 push-to-talk request."""
+
+    def __init__(self, model_path: Path, on_command: Callable[[VoiceCommand], None],
+                 sample_rate: int = 16000) -> None:
+        self.model_path = Path(model_path)
+        self.on_command = on_command
+        self.sample_rate = sample_rate
+
+    def run(self, stop_event: threading.Event) -> None:
+        if not self.model_path.is_dir():
+            raise FileNotFoundError(
+                f"Vosk model folder not found: {self.model_path}. "
+                "Download and extract the small English model; see README.md."
+            )
+        try:
+            import keyboard
+            import sounddevice as sd
+            from vosk import KaldiRecognizer, Model, SetLogLevel
+        except ImportError as exc:
+            raise RuntimeError('Install voice support with: pip install -e ".[voice]"') from exc
+
+        SetLogLevel(-1)
+        model = Model(str(self.model_path))
+        recognizer = KaldiRecognizer(model, self.sample_rate)
+        audio_queue: queue.Queue[bytes] = queue.Queue(maxsize=32)
+        ptt_requested = threading.Event()
+        wake_armed = False
+
+        def audio_callback(indata, _frames, _time_info, _status) -> None:
+            try:
+                audio_queue.put_nowait(bytes(indata))
+            except queue.Full:
+                pass
+
+        hotkey = keyboard.add_hotkey("F2", ptt_requested.set, suppress=False)
+        try:
+            with sd.RawInputStream(
+                samplerate=self.sample_rate, blocksize=8000, dtype="int16",
+                channels=1, callback=audio_callback,
+            ):
+                print('Rooki voice ready. Say "Hey Rooki" or tap F2, then speak.')
+                while not stop_event.is_set():
+                    try:
+                        audio = audio_queue.get(timeout=0.25)
+                    except queue.Empty:
+                        continue
+                    if not recognizer.AcceptWaveform(audio):
+                        continue
+                    result = json.loads(recognizer.Result())
+                    transcript = str(result.get("text", "")).strip().casefold()
+                    if not transcript:
+                        continue
+
+                    if ptt_requested.is_set():
+                        ptt_requested.clear()
+                        wake_armed = False
+                        command_text = transcript
+                    elif "hey rooki" in transcript:
+                        wake_armed = False
+                        command_text = transcript.split("hey rooki", 1)[1].strip()
+                        if not command_text:
+                            wake_armed = True
+                            continue
+                    elif wake_armed:
+                        wake_armed = False
+                        command_text = transcript
+                    else:
+                        continue
+
+                    command = parse_command(command_text)
+                    if command is not None:
+                        self.on_command(command)
+        finally:
+            keyboard.remove_hotkey(hotkey)
