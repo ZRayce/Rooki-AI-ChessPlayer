@@ -239,7 +239,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                      auto_play: bool = False, play_as: str = "top",
                      auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json"),
                      floating_controls: bool = False, hide_preview: bool = False,
-                     orientation: str = "white-bottom", bootstrap_start: bool = False) -> bool:
+                     orientation: str = "white-bottom", bootstrap_start: bool = False,
+                     voice_enabled: bool = False) -> bool:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
@@ -264,6 +265,19 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         ) from exc
 
     hwnd, selected_title = _choose_window(window_title)
+    from .personality import RookiPersonality
+    personality = RookiPersonality()
+    speech = None
+    if voice_enabled:
+        from .voice import SpeechOutput
+        speech = SpeechOutput()
+    def announce(line: str) -> None:
+        print("ROOKI:", line, flush=True)
+        if speech is not None:
+            try:
+                speech.speak(line, personality.mood)
+            except RuntimeError as exc:
+                print(f"Voice output disabled after error: {exc}")
     selector = BoardSelector()
     selector.orientation = orientation
     if isinstance(samples_path, list):
@@ -411,6 +425,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             auto_paused = False
                             selector.mouse_armed = False
                             selector.message = f"GAME STARTED - Rooki is playing as {play_as}"
+                            announce(personality.game_start())
                     elif command == "stop":
                         selector.message = "Stopped from floating controls"
                         stop_requested = True
@@ -613,6 +628,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             move = mouse_controller.execute_uci(
                                 current_board, plan.uci, selector.region, orientation
                             )
+                            announce(personality.own_move(current_board, move))
                             expected = current_board.copy()
                             expected.push(move)
                             expected_position_key = position_key(expected)
@@ -746,6 +762,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 selector.message = "The selected browser window was closed"
                 break
     finally:
+        if speech is not None:
+            speech.close()
         if control is not None:
             control.stop()
             control.wait()
@@ -795,6 +813,8 @@ def main() -> None:
                         default="white-bottom", help="Orientation of the visible board.")
     parser.add_argument("--bootstrap-start", action="store_true",
                         help="Create a theme profile automatically ONLY when the board is at the standard initial position.")
+    parser.add_argument("--voice", action="store_true",
+                        help='Enable local spoken dialogue (install with: pip install -e ".[voice]").')
     parser.add_argument("--play-as", choices=("top", "bottom", "white", "black"), default="top",
                         help="Rooki's seat/color; top is the default because the human is usually bottom.")
     args = parser.parse_args()
@@ -808,7 +828,7 @@ def main() -> None:
             not args.no_auto_detect,
             None if args.no_checkpoint else args.checkpoint,
             args.floating_controls, args.hide_preview,
-            args.orientation, args.bootstrap_start,
+            args.orientation, args.bootstrap_start, args.voice,
         )
 
     if not args.reconnect:
