@@ -12,7 +12,7 @@ import threading
 class FloatingControls:
     """A compact Windows-friendly companion panel with thread-safe commands."""
 
-    VALID_COMMANDS = frozenset({"pause", "resume", "toggle_preview", "stop", "close"})
+    VALID_COMMANDS = frozenset({"pause", "resume", "toggle_preview", "flip", "stop", "close"})
 
     def __init__(self) -> None:
         self._commands: Queue[str] = Queue()
@@ -91,6 +91,7 @@ class FloatingControls:
             add_button("Pause", "pause")
             add_button("Resume", "resume")
             add_button("Preview", "toggle_preview")
+            add_button("Flip", "flip")
             add_button("Stop", "stop")
             self._ready.set()
 
