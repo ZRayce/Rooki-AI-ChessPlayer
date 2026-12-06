@@ -443,11 +443,6 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                     hwnd, frame.shape[1], frame.shape[0]
                                 )
                             import chess
-                            piece = current_board.piece_at(chess.parse_square(plan.uci[:2]))
-                            destination_square = chess.parse_square(plan.uci[2:4])
-                            if (piece and piece.piece_type == chess.PAWN
-                                    and chess.square_rank(destination_square) in {0, 7}):
-                                raise ValueError("Pawn promotion is not automated yet; choose a promotion manually and re-sync.")
                             move = mouse_controller.execute_uci(
                                 current_board, plan.uci, selector.region, orientation
                             )
@@ -485,9 +480,6 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                     hwnd, frame.shape[1], frame.shape[0]
                                 )
                             import chess
-                            piece = current_board.piece_at(chess.parse_square(source))
-                            if piece and piece.piece_type == chess.PAWN and destination[1] in {"1", "8"}:
-                                raise ValueError("Pawn promotion is not supported by this first mouse-control build.")
                             uci = f"{source}{destination}"
                             move = mouse_controller.execute_uci(
                                 current_board, uci, selector.region, orientation
