@@ -349,6 +349,9 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                     hwnd, frame.shape[1], frame.shape[0]
                                 )
                             import chess
+                            piece = current_board.piece_at(chess.parse_square(source))
+                            if piece and piece.piece_type == chess.PAWN and destination[1] in {"1", "8"}:
+                                raise ValueError("Pawn promotion is not supported by this first mouse-control build.")
                             uci = f"{source}{destination}"
                             move = mouse_controller.execute_uci(
                                 current_board, uci, selector.region, orientation
@@ -366,7 +369,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             selector.mouse_armed = False
                             last_recognition = 0.0
                             selector.message = f"Sent {uci}; checking that the board updated"
-                        except (RuntimeError, ValueError) as exc:
+                        except Exception as exc:
                             selector.mouse_armed = False
                             selector.message = f"Move cancelled: {exc}"
                 if latest_predictions is not None:
@@ -392,8 +395,12 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 selector.drag_start = selector.drag_end = None
                 selector.message = "Selection cleared - drag around the full 8x8 board"
             elif key == ord("m") and enable_mouse:
-                selector.mouse_armed = not selector.mouse_armed
-                selector.message = "MOUSE ARMED - click a legal destination" if selector.mouse_armed else "Mouse disarmed"
+                if expected_board_fen is not None:
+                    selector.mouse_armed = False
+                    selector.message = "Waiting for the previous move to be verified"
+                else:
+                    selector.mouse_armed = not selector.mouse_armed
+                    selector.message = "MOUSE ARMED - click a legal destination" if selector.mouse_armed else "Mouse disarmed"
             elif key == ord("p"):
                 selector.mouse_armed = False
                 selector.requested_move = None
@@ -422,7 +429,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         r = selector.region
         print(f"Selected board (window-relative): left={r.left}, top={r.top}, "
               f"width={r.width}, height={r.height}")
-        print("Window capture and board geometry are ready. Piece recognition comes next.")
+        print("Window capture, board recognition, legal moves, and guarded mouse control are ready.")
     else:
         print("No board region selected.")
 
