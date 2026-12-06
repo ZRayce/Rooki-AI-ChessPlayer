@@ -55,6 +55,17 @@ def play_game(*, input_fn=input, output_fn=print, memory=None, brain=None,
             output_fn(board)
 
     result = board.result(claim_draw=True) if board.is_game_over() else "*"
+    end_status = ("mate" if board.is_checkmate() else
+                  "draw" if result == "1/2-1/2" else "finished") if board.is_game_over() else "aborted"
+    output_fn(personality.game_end(end_status))
+    if result in {"1-0", "0-1"} and hasattr(memory, "adjust_profile"):
+        rooki_won = result == "0-1"  # Rooki plays Black in local practice.
+        delta = 0.04 if rooki_won else -0.08
+        updated = memory.adjust_profile("risk_tolerance", delta, 0.65, 1.35)
+        memory.add_lesson(
+            f"Practice result: {'win' if rooki_won else 'loss'}. "
+            f"My next-game risk preference is {updated:.2f}."
+        )
     game.headers["White"], game.headers["Black"], game.headers["Result"] = "You", "Rooki", result
     pgn_text = str(game)
     if board.ply() == 0:
