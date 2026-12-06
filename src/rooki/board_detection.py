@@ -24,6 +24,10 @@ def detect_board_region(frame: np.ndarray, *, min_area_ratio: float = 0.12) -> B
     """
     if frame is None or frame.size == 0 or frame.ndim not in (2, 3):
         raise ValueError("A non-empty image frame is required.")
+    if not 0 < min_area_ratio <= 1:
+        raise ValueError("min_area_ratio must be greater than 0 and at most 1.")
+    if frame.ndim == 3 and frame.shape[2] not in (3, 4):
+        raise ValueError("Color frames must have three BGR or four BGRA channels.")
     height, width = frame.shape[:2]
     if min(height, width) < 160:
         return None
