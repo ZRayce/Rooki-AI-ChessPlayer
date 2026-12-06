@@ -16,6 +16,12 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(lichess_result({"winner": "black"}, board), "0-1")
         self.assertEqual(lichess_result({"status": "draw"}, board), "1/2-1/2")
 
+    def test_does_not_guess_resignation_or_timeout_winner(self):
+        board = chess.Board()
+        self.assertEqual(lichess_result({"status": "resign"}, board), "*")
+        self.assertEqual(lichess_result({"status": "outoftime"}, board), "*")
+        self.assertEqual(lichess_result({"status": "resign", "winner": "black"}, board), "0-1")
+
     def test_archives_game_and_persists_real_lessons(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = RookiMemory(Path(directory) / "rooki.sqlite3")
