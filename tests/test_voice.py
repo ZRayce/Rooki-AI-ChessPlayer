@@ -23,6 +23,13 @@ class VoiceCommandTests(unittest.TestCase):
     def test_unrecognized_speech_is_ignored(self):
         self.assertIsNone(parse_command("I think that was a funny move"))
 
+    def test_negated_commands_are_ignored(self):
+        self.assertIsNone(parse_command("don't pause"))
+        self.assertIsNone(parse_command("do not resume"))
+
+    def test_conflicting_commands_are_ignored(self):
+        self.assertIsNone(parse_command("pause and then resume"))
+
 
 if __name__ == "__main__":
     unittest.main()
