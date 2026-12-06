@@ -320,3 +320,22 @@ rooki-check
 A warning for an optional integration is not a blocker if you do not plan to use that integration. Required dependency failures return a non-zero exit code.
 
 **Still required before a public stream:** live testing of the selected Lichess Bot account, Twitch token scopes and chat permissions, microphone/audio devices, OBS scene, and the Windows capture/mouse workflow. CI cannot validate your local hardware or platform credentials.
+
+
+## OBS browser-source overlay
+
+Rooki can publish her current status and latest dialogue as a local browser source:
+
+~~~powershell
+python -m rooki.lichess_bot --allow-user YourMainAccount --overlay
+~~~
+
+In OBS, add a **Browser Source** with this URL:
+
+~~~text
+http://127.0.0.1:8765/overlay
+~~~
+
+The JSON state endpoint is available at `http://127.0.0.1:8765/state`. The server binds only to loopback (127.0.0.1), does not expose a public port, and stops when the Rooki process exits. Use `--overlay-port 8766` if the default port is already occupied.
+
+This is a lightweight status/dialogue overlay, not an OBS scene controller or a Live2D/VTube Studio integration. Avatar rigging, hotkey/parameter control, scene switching, and the final OBS layout still need to be configured and tested separately.
