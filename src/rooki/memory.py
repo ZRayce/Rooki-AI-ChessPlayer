@@ -1,8 +1,12 @@
 """Persistent game archive and lesson notebook."""
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
+
 from .config import DB_PATH
+
 
 class RookiMemory:
     def __init__(self, path: Path = DB_PATH):
@@ -24,8 +28,23 @@ class RookiMemory:
                 "INSERT OR IGNORE INTO profile (key, value) VALUES ('risk_tolerance', 1.0)"
             )
 
-    def _connect(self):
-        return sqlite3.connect(self.path)
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Commit successful work and always close the connection.
+
+        sqlite3.Connection's built-in context manager commits/rolls back but
+        does not close the handle. Leaving handles open prevents temporary
+        databases from being removed on Windows and can lock the real notebook.
+        """
+        con = sqlite3.connect(self.path)
+        try:
+            yield con
+            con.commit()
+        except Exception:
+            con.rollback()
+            raise
+        finally:
+            con.close()
 
     def save_game(self, result: str, pgn: str, plies: int) -> int:
         with self._connect() as con:
