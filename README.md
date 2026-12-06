@@ -1,4 +1,4 @@
-# Rooki.exe — v0.8 streamer upgrade
+# Rooki.exe — v1.0 personality, memory and perception upgrade
 
 > Every move is a lesson. Every loss is a level up.
 
@@ -35,7 +35,7 @@ the challenge to Rooki; an account cannot challenge itself. The adapter only acc
 casual standard challenges from usernames on the allow-list. Never use desktop automation to
 assist in human-rated games or bypass platform restrictions.
 
-## What v0.8 improves
+## What v1.0 improves\n\n- Adds a searchable local notebook for preferences, facts and memorable moments, with additive SQLite migration so existing game archives survive.\n- Rooki now has playful creator-style reactions, chat prompts, a training-arc voice and a memory recap.\n- Lichess sessions connect the personality to the same local notebook; a notebook failure never interrupts a game.\n- Board vision now requires two consecutive matching recognized positions before it enables legal targets or move execution.\n- Piece recognition combines shape and HSV color cues to better distinguish light and dark pieces in a calibrated theme.\n- Mouse control rejects coordinates outside the captured window before moving the desktop pointer.\n- Keeps the OBS overlay local-only and the Lichess adapter on official Bot API endpoints.\n\n### Local notebook\n\nRooki stores her notebook in `data/rooki_memory.sqlite3` on your PC. It is not uploaded to the repository. Memory supports categories, importance, confidence, search, a recent-moments journal, and explicit forgetting by memory ID. The new notebook CLI exposes these tools; see `python -m rooki.notebook --help`.\n\n## What v0.8 improves
 
 - Loads private local settings from `.env` without an extra dependency; existing terminal
   environment variables take precedence.
