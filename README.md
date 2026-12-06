@@ -1,4 +1,4 @@
-# Rooki.exe — v1.0 personality, memory and perception upgrade
+# Rooki.exe — v1.1 screen-first autonomous chess player
 
 > Every move is a lesson. Every loss is a level up.
 
