@@ -19,7 +19,7 @@ class RookiPersonalityTests(unittest.TestCase):
         board = chess.Board("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1")
         move = chess.Move.from_uci("e4d5")
         line = RookiPersonality(seed=2).own_move(board, move)
-        self.assertIn("capture", line.lower())
+        self.assertIn("exd5", line.lower())
 
 
 if __name__ == "__main__":
