@@ -20,7 +20,8 @@ class FloatingControls:
         self._status = "Starting capture…"
         self._thread: threading.Thread | None = None
         self._ready = threading.Event()
-        self._closed = threading.Event()\n        self._shutdown = threading.Event()
+        self._closed = threading.Event()
+        self._shutdown = threading.Event()
         self.error: BaseException | None = None
 
     def start(self) -> None:
@@ -50,7 +51,7 @@ class FloatingControls:
     def stop(self) -> None:
         if self._thread is None or self._closed.is_set():
             return
-        self._commands.put("close")
+        self._shutdown.set()
         self._thread.join(timeout=2)
 
     def _run(self) -> None:
@@ -94,6 +95,9 @@ class FloatingControls:
             self._ready.set()
 
             def refresh() -> None:
+                if self._shutdown.is_set():
+                    root.destroy()
+                    return
                 if self._closed.is_set():
                     return
                 with self._status_lock:
