@@ -10,6 +10,7 @@ import asyncio
 from dataclasses import dataclass
 import json
 import os
+import sys
 import threading
 from pathlib import Path
 from typing import Callable, Iterator
@@ -25,6 +26,7 @@ from .brain import BeginnerBrain
 from .memory import RookiMemory
 from .personality import RookiPersonality
 from .guardrails import challenge_decision, move_submission_decision, voice_command_allowed
+from .allowlist import resolve_allowlist
 
 
 class LichessAPIError(RuntimeError):
@@ -434,7 +436,9 @@ def main() -> None:
     logger = configure_logging()
     parser = argparse.ArgumentParser(description="Run Rooki as an official Lichess Bot API account.")
     parser.add_argument("--allow-user", action="append", default=[],
-                        help="Lichess username allowed to challenge Rooki (repeatable).")
+                        help="Add a trusted Lichess challenger (repeatable; saved locally).")
+    parser.add_argument("--allowlist-file", type=Path, default=Path("data/lichess_allowlist.json"),
+                        help="Local trusted challenger list (default: data/lichess_allowlist.json).")
     parser.add_argument("--token-env", default="LICHESS_BOT_TOKEN",
                         help="Environment variable containing a bot:play token.")
     parser.add_argument("--upgrade-account", action="store_true",
@@ -488,9 +492,15 @@ def main() -> None:
                     status = "Review"
                 overlay_state.update(status=status, message=message)
 
+        allow_users = resolve_allowlist(
+            args.allowlist_file,
+            args.allow_user,
+            interactive=bool(sys.stdin and sys.stdin.isatty()),
+        )
+        logger.info("Loaded %d trusted Lichess challenger account(s).", len(allow_users))
         adapter = LichessBotAdapter(
             api,
-            allow_users=set(args.allow_user),
+            allow_users=allow_users,
             voice_model=args.voice_model,
             on_message=notify,
             on_mood=(lambda mood: overlay_state.update(mood=mood)) if overlay_state is not None else None,
