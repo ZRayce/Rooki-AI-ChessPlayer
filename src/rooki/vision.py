@@ -51,7 +51,9 @@ class BoardSelector:
 
     def on_mouse(self, event: int, x: int, y: int, _flags: int, _param: object) -> None:
         if event == cv2.EVENT_LBUTTONDOWN:
-            if (self.region is not None and self.region.left <= x < self.region.right\n                    and self.region.top <= y < self.region.bottom\n                    and not (_flags & cv2.EVENT_FLAG_SHIFTKEY)):
+            if (self.region is not None and self.region.left <= x < self.region.right
+                    and self.region.top <= y < self.region.bottom
+                    and not (_flags & cv2.EVENT_FLAG_SHIFTKEY)):
                 col = min(7, int((x - self.region.left) * 8 / self.region.width))
                 row = min(7, int((y - self.region.top) * 8 / self.region.height))
                 clicked_square = screen_square_to_chess(col, row, self.orientation)
