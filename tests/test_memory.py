@@ -47,7 +47,8 @@ class RookiMemoryTests(unittest.TestCase):
 
     def test_existing_v08_database_is_migrated_additively(self):
         legacy = Path(self.temp.name) / "legacy.sqlite3"
-        with sqlite3.connect(legacy) as con:
+        con = sqlite3.connect(legacy)
+        try:
             con.execute("""CREATE TABLE games (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, played_at TEXT NOT NULL,
                 result TEXT NOT NULL, pgn TEXT NOT NULL, plies INTEGER NOT NULL)""")
@@ -56,6 +57,9 @@ class RookiMemoryTests(unittest.TestCase):
                 lesson TEXT NOT NULL, source_game_id INTEGER)""")
             con.execute("CREATE TABLE profile (key TEXT PRIMARY KEY, value REAL NOT NULL)")
             con.execute("INSERT INTO profile VALUES ('risk_tolerance', 0.91)")
+            con.commit()
+        finally:
+            con.close()
         migrated = RookiMemory(legacy)
         self.assertAlmostEqual(migrated.get_profile("risk_tolerance"), 0.91)
         migrated.remember("Legacy database survived")
