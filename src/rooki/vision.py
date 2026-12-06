@@ -380,6 +380,12 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                 mouse_controller = WindowMouseController(
                                     hwnd, frame.shape[1], frame.shape[0]
                                 )
+                            import chess
+                            piece = current_board.piece_at(chess.parse_square(plan.uci[:2]))
+                            destination_square = chess.parse_square(plan.uci[2:4])
+                            if (piece and piece.piece_type == chess.PAWN
+                                    and chess.square_rank(destination_square) in {0, 7}):
+                                raise ValueError("Pawn promotion is not automated yet; choose a promotion manually and re-sync.")
                             move = mouse_controller.execute_uci(
                                 current_board, plan.uci, selector.region, orientation
                             )
