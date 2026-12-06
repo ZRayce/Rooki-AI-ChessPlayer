@@ -212,7 +212,7 @@ def _choose_window(window_title: str | None) -> tuple[int, str]:
 
 
 def run_live_preview(fps: int = 12, screenshot: Path | None = None,
-                     window_title: str | None = None, samples_path: Path | None = None,
+                     window_title: str | None = None, samples_path: Path | list[Path] | None = None,
                      turn: str = "white", enable_mouse: bool = False,
                      auto_play: bool = False, play_as: str = "top",
                      auto_detect: bool = True) -> None:
@@ -237,7 +237,12 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     selector = BoardSelector()
     orientation = "white-bottom"
     selector.orientation = orientation
-    recognizer = PieceRecognizer.load(samples_path) if samples_path and samples_path.exists() else None
+    if isinstance(samples_path, list):
+        recognizer = PieceRecognizer.load_many(
+            path for path in samples_path if path.exists()
+        ) if any(path.exists() for path in samples_path) else None
+    else:
+        recognizer = PieceRecognizer.load(samples_path) if samples_path and samples_path.exists() else None
     if auto_play and recognizer is None:
         raise RuntimeError("Auto-play needs calibrated piece samples. Capture a board with S, run rooki.calibrate, then pass --samples data/piece_samples.json.")
     if auto_play and recognizer is not None:
@@ -567,7 +572,7 @@ def main() -> None:
     parser.add_argument("--window-title", help="Select a visible window by title substring")
     parser.add_argument("--screenshot", type=Path,
                         help="Path used when you press S to save the current browser frame.")
-    parser.add_argument("--samples", type=Path, help="Calibration JSON created by rooki.calibrate.")
+    parser.add_argument("--samples", type=Path, action="append", help="Calibration JSON profile; repeat to combine multiple chess themes.")
     parser.add_argument("--turn", choices=("white", "black"), default="white",
                         help="Side to move in the visible position.")
     parser.add_argument("--enable-mouse", action="store_true",
