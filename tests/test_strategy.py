@@ -22,6 +22,11 @@ class StrategicBrainTests(unittest.TestCase):
         self.assertIn(move, board.legal_moves)
         self.assertEqual(board.fen(), before)
 
+    def test_takes_free_queen(self):
+        board = chess.Board("7k/8/8/4q3/8/8/8/K3R3 w - - 0 1")
+        move = StrategicBrain(depth=2, seed=2).choose_move(board)
+        self.assertEqual(move.uci(), "e1e5")
+
     def test_rejects_unbounded_search_depth(self):
         with self.assertRaises(ValueError):
             StrategicBrain(depth=5)
