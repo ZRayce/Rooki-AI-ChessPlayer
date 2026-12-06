@@ -88,7 +88,7 @@ class StrategicBrain:
         best_move: chess.Move | None = None
         best_score = -float("inf")
         played_score: float | None = None
-        for candidate in board.legal_moves:
+        for candidate in list(board.legal_moves):
             board.push(candidate)
             try:
                 score = -self._search(
