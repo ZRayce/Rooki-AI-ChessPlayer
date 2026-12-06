@@ -93,11 +93,21 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str) 
     if selector.drag_start is not None and selector.drag_end is not None:
         cv2.rectangle(preview, selector.drag_start, selector.drag_end, (0, 190, 255), 2)
 
-    cv2.rectangle(preview, (0, 0), (preview.shape[1], 58), (25, 25, 25), -1)
-    cv2.putText(preview, selector.message[:110], (12, 22),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (245, 245, 245), 1, cv2.LINE_AA)
-    cv2.putText(preview, f"O: flip orientation ({orientation})   Q: quit   R: reset   S: save",
-                (12, 46), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (190, 220, 190), 1, cv2.LINE_AA)
+    # A larger, plain-language HUD keeps the controls readable without
+    # requiring the user to remember keyboard shortcuts.
+    hud_height = 104
+    cv2.rectangle(preview, (0, 0), (preview.shape[1], hud_height), (22, 25, 24), -1)
+    cv2.putText(preview, f"ROOKI VISION  |  {selector.message[:90]}", (14, 23),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.58, (255, 255, 255), 1, cv2.LINE_AA)
+    orientation_help = (
+        "ORIENTATION: WHITE bottom = a1 bottom-left  |  BLACK bottom = h1 bottom-left"
+    )
+    cv2.putText(preview, orientation_help, (14, 49),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.48, (120, 235, 165), 1, cv2.LINE_AA)
+    cv2.putText(preview, "1) DRAG around the full 8x8 board   2) Press O if the labels face the wrong way",
+                (14, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (235, 235, 235), 1, cv2.LINE_AA)
+    cv2.putText(preview, "O = flip   |   R = clear selection   |   S = save screenshot   |   Q / ESC = quit",
+                (14, 97), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (195, 205, 195), 1, cv2.LINE_AA)
     return preview
 
 
@@ -209,9 +219,11 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
     cv2.setMouseCallback(WINDOW_NAME, selector.on_mouse)
     print(f"Capturing window: {selected_title}")
-    print("WGC window capture is independent of preview overlap.")
-    print("Keep the browser restored (not minimized). Drag to select the board.")
-    print("O flips orientation, R resets, S saves, Q/ESC quits.")
+    print("WGC capture is independent of preview overlap.")
+    print("ON SCREEN: drag around the full 8x8 board; press O if the labels face the wrong way.")
+    print("WHITE bottom = a1 bottom-left. BLACK bottom = h1 bottom-left.")
+    print("O = flip | R = clear selection | S = save screenshot | Q/ESC = quit.")
+    print("Keep the browser restored (not minimized).")
 
     try:
         control = capture.start_free_threaded()
