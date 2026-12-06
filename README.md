@@ -27,8 +27,9 @@ persistent memory, and a local OBS overlay.
    ```
 
    Click examples of every piece and empty squares, then press the matching label key:
-   `.` empty, lowercase letters black, uppercase letters white. Add multiple examples
-   across the current theme; press **Q** to save.
+   `.` empty, lowercase letters black, uppercase letters white. The calibrator reports
+   per-symbol sample counts and missing labels as you go; aim for at least three varied
+   examples per symbol across the current theme, then press **Q** to save.
 6. Start autonomous screen play on a permitted local practice/analysis board:
 
    ```powershell
