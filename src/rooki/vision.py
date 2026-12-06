@@ -136,12 +136,13 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, 
             for square, prediction in predictions.items():
                 col, row = chess_square_to_screen(square, orientation)
                 x0, y0, x1, y1 = region.square_rect(col, row)
-                symbol = "·" if prediction.label == "." else prediction.label
+                nearest = prediction.alternatives[0][0] if prediction.alternatives else ""
+                symbol = ("·" if prediction.label == "." else prediction.label) if prediction.accepted else "?" + nearest
                 color = (80, 245, 120) if prediction.accepted else (40, 70, 255)
                 scale = max(0.55, min(0.9, min(x1 - x0, y1 - y0) / 65))
                 cv2.putText(preview, symbol, (x0 + 7, y0 + int((y1-y0)*0.70)),
                             cv2.FONT_HERSHEY_SIMPLEX, scale, color, 2, cv2.LINE_AA)
-                confidence_text = f"{prediction.confidence:.0%}"
+                confidence_text = f"d{prediction.distance:.2f} m{prediction.margin:.2f}"
                 cv2.putText(preview, confidence_text, (x0 + 5, y1 - 5),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.30, color, 1, cv2.LINE_AA)
     if selector.drag_start is not None and selector.drag_end is not None:
@@ -552,13 +553,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             f"(confidence {detection.confidence:.0%})."
                         )
                 if bootstrap_start and recognizer is None and selector.region is not None:
-                    screen_crops = list(crop_squares(frame, selector.region))
-                    mapped_crops = []
-                    for index, (_key, crop) in enumerate(screen_crops):
-                        row, col = divmod(index, 8)
-                        mapped_crops.append((
-                            screen_square_to_chess(col, row, orientation), crop
-                        ))
+                    mapped_crops = list(crop_squares(frame, selector.region, orientation))
                     try:
                         recognizer = create_start_position_profile(
                             mapped_crops, Path("data/piece_samples_autostart.json")
@@ -578,11 +573,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         print(selector.message)
                 if recognizer is not None and selector.region is not None and time.monotonic() - last_recognition >= 0.5:
                     try:
-                        crops = list(crop_squares(frame, selector.region))
-                        mapped = []
-                        for index, (_key, crop) in enumerate(crops):
-                            row, col = divmod(index, 8)
-                            mapped.append((screen_square_to_chess(col, row, orientation), crop))
+                        mapped = list(crop_squares(frame, selector.region, orientation))
                         latest_predictions = recognize_board(mapped, recognizer)
                         uncertain = [sq for sq, pred in latest_predictions.items() if not pred.accepted]
                         if uncertain:
