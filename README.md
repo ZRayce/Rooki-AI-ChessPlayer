@@ -1,83 +1,89 @@
-# Rooki.exe — v0.3.2.2 Feedback-Safe Capture & Board Geometry
+# Rooki.exe — v0.3.3 Window Capture & Board Geometry
 
 Rooki is a beginner-style chess streamer prototype for Windows 11. Stockfish remains a *post-game coach*, not the live move chooser.
 
-## What v0.3.2.2 adds
+## What v0.3.3 adds
 
-- Detects the OpenCV preview window's actual desktop rectangle on Windows.
-- Masks that rectangle directly in each MSS frame before displaying or saving it. This prevents recursive preview feedback even when Windows capture-affinity flags are ignored by the capture backend.
-- The preview's former screen area appears as a neutral dark patch in the captured view; move the preview away from the chessboard so it does not cover the board itself.
+- Captures a selected application window using Windows Graphics Capture (WGC), rather than grabbing the whole monitor.
+- The browser can remain visible even when the Rooki preview window overlaps it; the preview is not part of the browser's captured image.
+- Lists visible application windows and lets you choose the browser, or accepts a title substring with --window-title.
+- Keeps live board selection, grid overlay, orientation toggle, and screenshot saving.
+- Uses a native Windows capture pipeline; the browser must remain restored and not minimized.
 
-This replaces the previous display-affinity-only approach, which did not prevent recursion on every Windows capture setup.
+This removes the old preview-window masking workaround. There should be no gray patch where the preview overlaps the browser.
 
 ## What v0.3.2 adds
 
 - Converts all 64 selected screen cells into algebraic chess-square coordinates.
-- Supports both `white-bottom` and `black-bottom` board orientations.
+- Supports both white-bottom and black-bottom board orientations.
 - Labels each square live in the preview; press **O** to flip the coordinate overlay.
 - Adds reusable square-cropping and screen/chess coordinate mapping helpers.
 
-This is the geometry/orientation foundation, not yet automatic piece-type recognition. The current overlay orientation is selected manually with **O**; automatic color/side inference and piece recognition are the next step.
+This is geometry/orientation only, not automatic piece recognition. Orientation is still selected manually with **O**.
 
 ## What v0.3.1 adds
 
-- Continuous desktop capture using MSS (default preview target: 12 FPS).
-- A live OpenCV window; no blocking ROI selection dialog.
-- Click-and-drag board selection while the screen preview keeps updating.
-- Live 8x8 grid overlay on the selected board.
-- Keyboard controls to reset selection, save a screenshot, or quit.
+- Continuous desktop capture and a live OpenCV preview.
+- Non-blocking click-and-drag board selection.
+- Live 8x8 grid overlay and keyboard controls.
 
-Piece recognition, automatic board localization, automatic turn detection, mouse control, and voice are upcoming steps.
+Piece recognition, automatic turn detection, mouse control, and voice are upcoming steps.
 
 ## Windows 11 setup
 
-```powershell
+~~~powershell
 py -3.12 -m venv .venv
-.\\.venv\\Scripts\\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -e .
-```
+~~~
 
 If activation is blocked in this terminal:
-```powershell
+
+~~~powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\\.venv\\Scripts\\Activate.ps1
-```
+.\.venv\Scripts\Activate.ps1
+~~~
 
-## Try live vision
+## Try live window vision
 
-1. Open a chessboard on screen (a local/offline board is ideal for the first test).
-2. Keep the full board visible.
-3. Run `python -m rooki.vision`.
-4. In the live preview, click and drag around the complete 8x8 board.
-5. Check that the green grid aligns with the squares.
+1. Open your chessboard in Chrome, Edge, or another browser.
+2. Make sure the browser is restored (not minimized).
+3. Run python -m rooki.vision.
+4. Choose your browser from the numbered window list.
+5. The Rooki preview opens. Move it over the browser: the captured browser image should remain complete.
+6. Drag around the complete 8x8 board and check that the green grid aligns with the squares.
+
+You can skip the window list by passing part of the browser title:
+
+~~~powershell
+python -m rooki.vision --window-title "Chess.com"
+python -m rooki.vision --window-title "Lichess"
+python -m rooki.vision --fps 8
+python -m rooki.vision --screenshot data\test-capture.png
+~~~
 
 Controls:
 - **O** — toggle coordinate orientation between White-at-bottom and Black-at-bottom.
 - **Q** or **ESC** — close the preview.
 - **R** — clear the board selection.
-- **S** — save the current feedback-masked screen frame to `data\\rooki-screen-capture.png`.
+- **S** — save the current browser frame to data\rooki-window-capture.png.
 
-Optional:
-```powershell
-python -m rooki.vision --monitor 2 --fps 15
-python -m rooki.vision --screenshot data\\test-capture.png
-```
-
-MSS monitor indices start at 1 for the first physical monitor; index 0 is the combined virtual desktop. Use a normal Windows desktop session with GUI support.
+If the browser is minimized, Windows may stop delivering frames. It can be covered by other windows, but keep it open and restored.
 
 ## Existing chess player
 
 Set your Stockfish path before launching the console game:
-```powershell
-$env:STOCKFISH_PATH = "C:\\Tools\\Stockfish\\stockfish-windows-x86-64-avx2.exe"
+
+~~~powershell
+$env:STOCKFISH_PATH = "C:\Tools\Stockfish\stockfish-windows-x86-64-avx2.exe"
 python -m rooki
-```
+~~~
 
 ## Important boundaries
 
-- Live vision currently captures and overlays a manually selected rectangle. It does not identify pieces, infer legal moves, click, drag, or interact with a chess website.
-- Screen capture can include private information. Close sensitive windows and save screenshots only when needed.
+- Live vision captures a selected application window and overlays a manually selected board rectangle. It does not identify pieces, infer legal moves, click, drag, or interact with a chess website.
+- Screen capture can include private information. Select only the intended browser window and save screenshots only when needed.
 - Test on a local board first. Any future automated play must respect the chess platform's rules and permissions.
 - Rooki's live move chooser remains intentionally weak and does not consult Stockfish.
 
@@ -87,12 +93,12 @@ python -m rooki
 2. Synchronize the recognized position with python-chess.
 3. Add guarded mouse control with explicit pause/stop and move verification.
 4. Add wake-word ("Hey Rooki") and F2 push-to-talk voice input.
-5. Add local speech output, game commands, and session corrections.
-6. Add a central safety controller and manual override.
+5. Add local speech output, game commands, session corrections, and a central safety controller.
 
 ## Troubleshooting
 
-- Missing `cv2` or `mss`: activate `.venv` and run `pip install -e .`.
-- Capture feels slow: lower the rate with `--fps 8`.
-- Stockfish not found: check `$env:STOCKFISH_PATH`.
+- Missing cv2 or windows_capture: activate .venv and run pip install -e .
+- No frames appear: make sure the selected browser is open and not minimized; choose the actual browser window rather than a launcher or settings dialog.
+- Capture feels slow: lower the rate with --fps 8.
+- Stockfish not found: check $env:STOCKFISH_PATH.
 - Never commit Twitch tokens, API keys, private screenshots, or local database files.
