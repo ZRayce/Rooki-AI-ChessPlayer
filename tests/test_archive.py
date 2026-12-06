@@ -5,6 +5,7 @@ from pathlib import Path
 import chess
 
 from rooki.archive import archive_game, lichess_result
+from rooki.brain import BeginnerBrain
 from rooki.memory import RookiMemory
 
 
@@ -46,6 +47,21 @@ class ArchiveTests(unittest.TestCase):
             )
             self.assertEqual(result.result, "*")
             self.assertEqual(memory.stats()["games"], 1)
+
+
+    def test_loss_teaches_rooki_to_be_less_random(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = RookiMemory(Path(directory) / "rooki.sqlite3")
+            board = chess.Board()
+            result = archive_game(
+                board, {"status": "resign", "winner": "white"},
+                memory=memory, reviewer=lambda _pgn: [],
+                rooki_color=chess.BLACK,
+            )
+            self.assertEqual(result.result, "1-0")
+            self.assertAlmostEqual(memory.get_profile("risk_tolerance"), 0.92)
+            brain = BeginnerBrain(memory=memory)
+            self.assertAlmostEqual(brain.randomness, 1.35 * 0.92)
 
 
 if __name__ == "__main__":
