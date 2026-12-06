@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 import chess
 
 from .autonomous import AutonomousPlayer, MovePlan
+from .personality import RookiPersonality
 
 
 class LichessAPIError(RuntimeError):
@@ -177,10 +178,12 @@ class LichessBotAdapter:
     def __init__(self, api: LichessAPI, *, allow_users: set[str],
                  player: AutonomousPlayer | None = None,
                  on_message: Callable[[str], None] = print,
-                 voice_model: Path | None = None) -> None:
+                 voice_model: Path | None = None,
+                 personality: RookiPersonality | None = None) -> None:
         self.api = api
         self.allow_users = {name.casefold() for name in allow_users}
         self.player = player or AutonomousPlayer()
+        self.personality = personality or RookiPersonality()
         self.on_message = on_message
         self.voice_model = Path(voice_model) if voice_model else None
         self._paused = threading.Event()
@@ -234,6 +237,9 @@ class LichessBotAdapter:
         initial_fen = "startpos"
         player_color = None
         last_planned_position = None
+        last_own_move = None
+        previous_move_count = 0
+        greeted = False
 
         for event in self.api.stream_game(game_id):
             if self._stop.is_set():
@@ -248,6 +254,9 @@ class LichessBotAdapter:
                 initial_fen = event.get("initialFen", "startpos")
                 player_color = game.player_color
                 state = event.get("state") or {}
+                if not greeted:
+                    self._say(self.personality.game_start())
+                    greeted = True
             elif kind == "gameState" and player_color is not None:
                 state = event
             elif kind in {"chatLine", "opponentGone"}:
@@ -258,11 +267,19 @@ class LichessBotAdapter:
             status = state.get("status", "started")
             if status != "started" or player_color is None:
                 if status != "started":
-                    self.on_message(f"Game {game_id} finished: {status}")
+                    self._say(self.personality.game_end(status))
                     return
                 continue
 
+            move_list = state.get("moves", "").split()
             board = board_from_lichess_state(initial_fen, state.get("moves", ""))
+            if len(move_list) > previous_move_count:
+                latest_uci = move_list[-1]
+                if latest_uci != last_own_move and board.move_stack:
+                    previous = board.copy()
+                    last_move = previous.pop()
+                    self._say(self.personality.opponent_move(previous.san(last_move)))
+                previous_move_count = len(move_list)
             if board.is_game_over() or board.turn != player_color:
                 continue
             while self._paused.is_set() and not self._stop.is_set():
@@ -285,7 +302,9 @@ class LichessBotAdapter:
                 continue
             self.api.make_move(game_id, plan.uci)
             last_planned_position = current_key
-            self.on_message(f"Rooki plays {plan.san} ({plan.uci})")
+            last_own_move = plan.uci
+            previous_move_count = len(move_list) + 1
+            self._say(self.personality.own_move(board, chess.Move.from_uci(plan.uci)))
 
     def run(self) -> None:
         if self.voice_model is not None:
