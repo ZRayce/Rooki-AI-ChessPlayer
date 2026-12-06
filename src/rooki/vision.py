@@ -256,7 +256,11 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     else:
         default_profile = Path("data/piece_samples_autostart.json")
         profile_path = samples_path if samples_path is not None else default_profile
-        recognizer = PieceRecognizer.load(profile_path) if profile_path and profile_path.exists() else None
+        recognizer = (
+            PieceRecognizer.load(profile_path)
+            if not bootstrap_start and profile_path and profile_path.exists()
+            else None
+        )
     if auto_play and recognizer is None and not bootstrap_start:
         raise RuntimeError("Auto-play needs calibrated piece samples. Capture a board with S, run rooki.calibrate, then pass --samples data/piece_samples.json.")
     if auto_play and recognizer is not None:
