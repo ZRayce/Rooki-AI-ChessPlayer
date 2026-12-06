@@ -87,7 +87,7 @@ class BoardSelector:
             self.drag_start = None
 
 
-def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, predictions=None, destinations=None) -> np.ndarray:
+def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, predictions=None, destinations=None, position_message: str = "") -> np.ndarray:
     preview = frame.copy()
     region = selector.region
     if region is not None:
@@ -165,6 +165,9 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, 
                     (14, 121), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (100, 255, 150), 1, cv2.LINE_AA)
     cv2.putText(preview, "O = flip | M = arm/disarm | P = pause | R = reset | S = save | Q = quit",
                 (14, 97), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (195, 205, 195), 1, cv2.LINE_AA)
+    if position_message:
+        cv2.putText(preview, position_message[:110], (14, 153),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.48, (100, 255, 150), 1, cv2.LINE_AA)
     return preview
 
 
@@ -663,12 +666,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         except Exception as exc:
                             selector.mouse_armed = False
                             selector.message = f"Move cancelled: {exc}"
-                if latest_predictions is not None:
-                    cv2.putText(frame, position_message, (14, 153), cv2.FONT_HERSHEY_SIMPLEX,
-                                0.48, (100, 255, 150), 1, cv2.LINE_AA)
                 if preview_visible:
                     cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation,
-                                                         latest_predictions, legal_targets))
+                                                         latest_predictions, legal_targets,
+                                                         position_message))
 
             if controls is not None and time.monotonic() - last_panel_update >= 0.5:
                 ready_to_start = bool(
@@ -679,7 +680,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 if ready_to_start:
                     panel_status = "Board verified • ready to start"
                 else:
-                    panel_status = position_message if current_board is not None else selector.message
+                    panel_status = position_message if recognizer is not None else selector.message
                 if selector.selected_square and legal_targets:
                     panel_status = "Legal from " + selector.selected_square + ": " + ", ".join(legal_targets)
                 if auto_paused:
