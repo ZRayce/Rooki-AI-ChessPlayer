@@ -145,55 +145,73 @@ class TwitchChatClient:
     async def run(self) -> None:
         try:
             from websockets.asyncio.client import connect
+            from websockets.exceptions import ConnectionClosed
         except ImportError as exc:
             raise RuntimeError('Install Twitch support with: pip install -e ".[twitch]"') from exc
 
         self._prepare_accounts()
         self.on_message(f"Connected to Twitch chat: #{self.channel}")
-        url = "wss://eventsub.wss.twitch.tv/ws"
+        default_url = "wss://eventsub.wss.twitch.tv/ws"
+        url = default_url
         needs_subscription = True
+        websocket = None
 
-        while True:
-            async with connect(url, ping_interval=30, ping_timeout=30) as websocket:
-                first = json.loads(await websocket.recv())
-                metadata = first.get("metadata") or {}
-                if metadata.get("message_type") != "session_welcome":
-                    raise TwitchAPIError("Twitch did not send an EventSub session_welcome message.")
-                session_id = (first.get("payload") or {}).get("session", {}).get("id")
-                if not session_id:
-                    raise TwitchAPIError("Twitch welcome message did not include a session ID.")
-                if needs_subscription:
-                    await asyncio.to_thread(self._subscribe, session_id)
-                    needs_subscription = False
-                    self.on_message("Rooki is listening to Twitch chat.")
+        try:
+            while True:
+                try:
+                    websocket = await connect(url, ping_interval=30, ping_timeout=30)
+                    first = json.loads(await websocket.recv())
+                    metadata = first.get("metadata") or {}
+                    if metadata.get("message_type") != "session_welcome":
+                        raise TwitchAPIError("Twitch did not send an EventSub session_welcome message.")
+                    session_id = (first.get("payload") or {}).get("session", {}).get("id")
+                    if not session_id:
+                        raise TwitchAPIError("Twitch welcome message did not include a session ID.")
+                    if needs_subscription:
+                        await asyncio.to_thread(self._subscribe, session_id)
+                        needs_subscription = False
+                        self.on_message("Rooki is listening to Twitch chat.")
 
-                async for raw in websocket:
-                    packet = json.loads(raw)
-                    meta = packet.get("metadata") or {}
-                    kind = meta.get("message_type")
-                    if kind == "session_reconnect":
-                        reconnect_url = (packet.get("payload") or {}).get("session", {}).get("reconnect_url")
-                        if not reconnect_url:
-                            raise TwitchAPIError("Twitch requested reconnect without a URL.")
-                        # Establish the replacement connection before closing this one.
-                        async with connect(reconnect_url, ping_interval=30, ping_timeout=30) as replacement:
+                    while True:
+                        raw = await websocket.recv()
+                        packet = json.loads(raw)
+                        meta = packet.get("metadata") or {}
+                        kind = meta.get("message_type")
+                        if kind == "session_reconnect":
+                            reconnect_url = (packet.get("payload") or {}).get("session", {}).get("reconnect_url")
+                            if not reconnect_url:
+                                raise TwitchAPIError("Twitch requested reconnect without a URL.")
+                            # Keep the old session alive until the replacement sends welcome.
+                            replacement = await connect(reconnect_url, ping_interval=30, ping_timeout=30)
                             welcome = json.loads(await replacement.recv())
                             welcome_type = (welcome.get("metadata") or {}).get("message_type")
                             if welcome_type != "session_welcome":
+                                await replacement.close()
                                 raise TwitchAPIError("Twitch reconnect did not complete its welcome handshake.")
                             await websocket.close()
-                            # The reconnect inherits subscriptions; resume on the new URL.
+                            websocket = replacement
                             url = reconnect_url
-                        break
-                    if kind != "notification":
-                        continue
-                    payload = packet.get("payload") or {}
-                    subscription = payload.get("subscription") or {}
-                    if subscription.get("type") != "channel.chat.message":
-                        continue
-                    reply = self._handle_event(payload.get("event") or {})
-                    if reply:
-                        await asyncio.to_thread(self._send, reply)
+                            continue
+                        if kind != "notification":
+                            continue
+                        payload = packet.get("payload") or {}
+                        subscription = payload.get("subscription") or {}
+                        if subscription.get("type") != "channel.chat.message":
+                            continue
+                        reply = self._handle_event(payload.get("event") or {})
+                        if reply:
+                            await asyncio.to_thread(self._send, reply)
+                except ConnectionClosed:
+                    self.on_message("Twitch chat disconnected; reconnecting...")
+                    if websocket is not None:
+                        await websocket.close()
+                    websocket = None
+                    url = default_url
+                    needs_subscription = True
+                    await asyncio.sleep(5)
+        finally:
+            if websocket is not None:
+                await websocket.close()
 
 
 async def _run_from_environment(channel: str | None) -> None:
