@@ -124,10 +124,12 @@ class PieceRecognizer:
         combined: list[tuple[str, np.ndarray]] = []
         found = 0
         for path in paths:
-            profile = cls.load(path)
-            combined.extend(
-                (label, image) for label, image in profile.samples
-            )
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            for item in data.get("samples", []):
+                raw = base64.b64decode(item["jpeg"])
+                image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+                if image is not None:
+                    combined.append((item["label"], image))
             found += 1
         if not found:
             raise ValueError("At least one calibration profile is required.")
