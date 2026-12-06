@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import chess
 
-from .brain import BeginnerBrain
+from .strategy import StrategicBrain
 
 
 @dataclass(frozen=True)
@@ -42,8 +42,8 @@ def position_matches(expected: chess.Board, observed: chess.Board) -> bool:
 class AutonomousPlayer:
     """Choose one legal move for Rooki when her assigned side is to move."""
 
-    def __init__(self, brain: BeginnerBrain | None = None) -> None:
-        self.brain = brain or BeginnerBrain()
+    def __init__(self, brain: StrategicBrain | None = None) -> None:
+        self.brain = brain or StrategicBrain(depth=2)
 
     @staticmethod
     def _parse_color(color: str | bool) -> bool:
