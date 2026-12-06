@@ -1,3 +1,42 @@
+# Rooki.exe — v0.6 Autonomous Lichess Bot foundation
+
+## Official Lichess Bot API
+
+Rooki now has an API adapter for a dedicated Lichess Bot account. It uses Lichess' official Bot API rather than browser automation:
+
+- Reads the authenticated account and the global incoming-event stream.
+- Accepts only casual standard challenges from usernames explicitly supplied with --allow-user.
+- Declines rated, non-standard, UltraBullet, and non-allow-listed challenges.
+- Streams authoritative game state, rebuilds the board from the initial FEN and UCI history, and asks the shared beginner brain for a legal move only when it is Rooki's turn.
+- Submits UCI moves through the Bot API and avoids duplicate submissions for an unchanged position.
+- Keeps the API token in an environment variable; it is never stored in source code.
+
+### One-time Lichess setup
+
+1. Create a **new, dedicated Lichess account** for Rooki. Lichess Bot account upgrades are intended for accounts that have not played games before.
+2. Create a personal API token at https://lichess.org/account/oauth/token with the bot:play scope. Keep it private.
+3. In PowerShell, set the token for the current terminal:
+
+~~~powershell
+$env:LICHESS_BOT_TOKEN = "YOUR_PRIVATE_TOKEN"
+~~~
+
+4. Upgrade the fresh account once:
+
+~~~powershell
+python -m rooki.lichess_bot --upgrade-account
+~~~
+
+5. Start Rooki, allowing only the Lichess usernames you trust to challenge her:
+
+~~~powershell
+python -m rooki.lichess_bot --allow-user YourMainAccount --allow-user TrustedFriend
+~~~
+
+Use casual challenge games for testing. Lichess Bot accounts are restricted to challenge games; they cannot enter pools or tournaments. Do not share the token or commit it to Git.
+
+The adapter is an early integration: it does not yet connect game events to Twitch chat, TTS, the desktop vision window, or the long-term lesson database. Those are separate pieces still to build and test.
+
 # Rooki.exe — v0.5 Guarded Mouse Move Control
 
 ## v0.5 guarded move execution
