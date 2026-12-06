@@ -1,4 +1,4 @@
-# Rooki.exe — v1.3 floating desktop chess companion
+# Rooki.exe — v1.4 vision reliability and floating desktop companion
 
 > Every move is a lesson. Every loss is a level up.
 
@@ -146,7 +146,7 @@ python -m rooki.vision --window-title "Chrome" --samples data/piece_samples.json
 Rooki retries capture with a 1, 2, 4... second backoff capped at 30 seconds. Reconnection restores the saved legal history only when the visible placement, requested side-to-move, and selected window title match. A mismatch starts a fresh tracked position and requires normal synchronization checks.
 
 
-## v1.3 floating desktop companion
+## v1.4 vision reliability and live companion
 
 Start Rooki with a small always-on-top control panel and keep the large OpenCV
 preview hidden while window capture continues in the background:
@@ -155,10 +155,14 @@ preview hidden while window capture continues in the background:
 python -m rooki.vision --window-title "Brave" --floating-controls --hide-preview
 ```
 
-The floating panel provides **Pause**, **Resume**, **Preview**, **Flip**, and
-**Stop**. The Preview button shows or hides the large diagnostic view without
-stopping Windows Graphics Capture. The panel also reports board/recognition
-status and legal destinations after a square has been selected in the preview.
+The floating panel provides **Start Game**, **Pause**, **Resume**, **Preview**, **Flip**, and
+**Stop**. It displays board status, the last detected opponent move, Rooki's move,
+commentary, microphone/listener status, and recent move history. The Preview button
+shows or hides the large diagnostic view without stopping Windows Graphics Capture.
+The diagnostic preview now shows uncertain top-class alternatives and classifier
+distance/margin values; these are similarity diagnostics, not calibrated probabilities.
+The recognizer is intentionally more conservative and rejects ambiguous predictions.
+Square crops carry algebraic coordinates for the selected board orientation.
 
 For a fresh local practice board that is visibly at the standard starting
 position, Rooki can bootstrap a piece-theme profile without the manual
@@ -178,3 +182,8 @@ profile. Uncertain recognition still blocks moves.
 
 Use this only on local practice/analysis boards or environments where
 automation is explicitly permitted—never rated human games.
+
+
+## Engineering review
+
+See [docs/CLAUDE_REVIEW_BRIEF.md](docs/CLAUDE_REVIEW_BRIEF.md) for a focused whole-project review request covering vision false positives, move inference, Windows capture, voice, tests, and the next reliability roadmap.
