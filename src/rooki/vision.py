@@ -10,8 +10,11 @@ import ctypes
 from ctypes import wintypes
 from pathlib import Path
 import threading
+import time
 
-from .board_geometry import BoardRegion, screen_square_to_chess
+from .board_geometry import BoardRegion, screen_square_to_chess, chess_square_to_screen, crop_squares
+from .piece_recognition import PieceRecognizer, recognize_board
+from .legal_moves import board_from_recognition, legal_destinations
 
 import cv2
 import numpy as np
@@ -35,9 +38,17 @@ class BoardSelector:
         self.drag_end: tuple[int, int] | None = None
         self.region: BoardRegion | None = None
         self.message = "Click and drag around the full 8x8 board"
+        self.selected_square: str | None = None
+        self.orientation = "white-bottom"
 
     def on_mouse(self, event: int, x: int, y: int, _flags: int, _param: object) -> None:
         if event == cv2.EVENT_LBUTTONDOWN:
+            if self.region is not None and self.region.left <= x < self.region.right and self.region.top <= y < self.region.bottom:
+                col = min(7, int((x - self.region.left) * 8 / self.region.width))
+                row = min(7, int((y - self.region.top) * 8 / self.region.height))
+                self.selected_square = screen_square_to_chess(col, row, self.orientation)
+                self.message = f"Selected {self.selected_square}"
+                return
             self.drag_start = (x, y)
             self.drag_end = (x, y)
         elif event == cv2.EVENT_MOUSEMOVE and self.drag_start is not None:
@@ -56,10 +67,18 @@ class BoardSelector:
             self.drag_start = None
 
 
-def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str) -> np.ndarray:
+def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, predictions=None, destinations=None) -> np.ndarray:
     preview = frame.copy()
     region = selector.region
     if region is not None:
+        if selector.selected_square:
+            col, row = chess_square_to_screen(selector.selected_square, orientation)
+            x0, y0, x1, y1 = region.square_rect(col, row)
+            cv2.rectangle(preview, (x0, y0), (x1, y1), (255, 170, 0), 3)
+        for destination in destinations or []:
+            col, row = chess_square_to_screen(destination, orientation)
+            cx, cy = region.square_center(col, row)
+            cv2.circle(preview, (cx, cy), max(7, min(region.width, region.height) // 45), (40, 230, 80), -1, cv2.LINE_AA)
         cv2.rectangle(preview, (region.left, region.top),
                       (region.right, region.bottom), (0, 220, 80), 2)
         # Use stronger grid lines and high-contrast coordinate tags. The old
@@ -95,7 +114,7 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str) 
 
     # A larger, plain-language HUD keeps the controls readable without
     # requiring the user to remember keyboard shortcuts.
-    hud_height = 104
+    hud_height = 132
     cv2.rectangle(preview, (0, 0), (preview.shape[1], hud_height), (22, 25, 24), -1)
     cv2.putText(preview, f"ROOKI VISION  |  {selector.message[:90]}", (14, 23),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.58, (255, 255, 255), 1, cv2.LINE_AA)
@@ -106,6 +125,10 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str) 
                 cv2.FONT_HERSHEY_SIMPLEX, 0.48, (120, 235, 165), 1, cv2.LINE_AA)
     cv2.putText(preview, "1) DRAG around the full 8x8 board   2) Press O if the labels face the wrong way",
                 (14, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (235, 235, 235), 1, cv2.LINE_AA)
+    if predictions is not None:
+        confident = sum(1 for item in predictions.values() if item.accepted)
+        cv2.putText(preview, f"RECOGNITION: {confident}/64 confident | click a piece to show legal destinations",
+                    (14, 121), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (100, 255, 150), 1, cv2.LINE_AA)
     cv2.putText(preview, "O = flip   |   R = clear selection   |   S = save screenshot   |   Q / ESC = quit",
                 (14, 97), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (195, 205, 195), 1, cv2.LINE_AA)
     return preview
@@ -174,10 +197,13 @@ def _choose_window(window_title: str | None) -> tuple[int, str]:
 
 
 def run_live_preview(fps: int = 12, screenshot: Path | None = None,
-                     window_title: str | None = None) -> None:
+                     window_title: str | None = None, samples_path: Path | None = None,
+                     turn: str = "white") -> None:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
+    if turn not in {"white", "black"}:
+        raise ValueError("turn must be white or black.")
 
     try:
         from windows_capture import WindowsCapture
@@ -189,6 +215,12 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     hwnd, selected_title = _choose_window(window_title)
     selector = BoardSelector()
     orientation = "white-bottom"
+    selector.orientation = orientation
+    recognizer = PieceRecognizer.load(samples_path) if samples_path and samples_path.exists() else None
+    latest_predictions = None
+    legal_targets: list[str] = []
+    last_recognition = 0.0
+    position_message = "Recognition off - calibrate a piece set first"
     screenshot_path = screenshot or Path("data") / "rooki-window-capture.png"
     latest: dict[str, np.ndarray | None] = {"frame": None}
     frame_lock = threading.Lock()
@@ -223,6 +255,11 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     print("ON SCREEN: drag around the full 8x8 board; press O if the labels face the wrong way.")
     print("WHITE bottom = a1 bottom-left. BLACK bottom = h1 bottom-left.")
     print("O = flip | R = clear selection | S = save screenshot | Q/ESC = quit.")
+    if recognizer:
+        print(f"Loaded {len(recognizer.samples)} piece samples; side to move: {turn}.")
+        print("Click a board square to show legal destination squares.")
+    else:
+        print("Recognition disabled. Create samples with: python -m rooki.calibrate --image data\\rooki-window-capture.png --left X --top Y --size N")
     print("Keep the browser restored (not minimized).")
 
     try:
@@ -241,7 +278,27 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             (230, 230, 230), 2, cv2.LINE_AA)
                 cv2.imshow(WINDOW_NAME, waiting)
             else:
-                cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation))
+                if recognizer is not None and selector.region is not None and time.monotonic() - last_recognition >= 0.5:
+                    try:
+                        crops = list(crop_squares(frame, selector.region))
+                        mapped = []
+                        for index, (_key, crop) in enumerate(crops):
+                            row, col = divmod(index, 8)
+                            mapped.append((screen_square_to_chess(col, row, orientation), crop))
+                        latest_predictions = recognize_board(mapped, recognizer)
+                        symbols = {sq: pred.label for sq, pred in latest_predictions.items() if pred.accepted}
+                        board = board_from_recognition(symbols, turn=turn)
+                        legal_targets = legal_destinations(board, selector.selected_square) if selector.selected_square else []
+                        position_message = f"Valid position | {len(symbols)} confident squares"
+                    except ValueError as exc:
+                        legal_targets = []
+                        position_message = f"Position uncertain: {exc}"
+                    last_recognition = time.monotonic()
+                if latest_predictions is not None:
+                    cv2.putText(frame, position_message, (14, 153), cv2.FONT_HERSHEY_SIMPLEX,
+                                0.48, (100, 255, 150), 1, cv2.LINE_AA)
+                cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation,
+                                                     latest_predictions, legal_targets))
 
             key = cv2.waitKey(delay_ms) & 0xFF
             if key in (ord("q"), 27):
@@ -249,9 +306,14 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             if key == ord("o"):
                 orientation = ("black-bottom" if orientation == "white-bottom"
                                else "white-bottom")
+                selector.orientation = orientation
+                selector.selected_square = None
                 selector.message = f"Orientation set to {orientation}"
             elif key == ord("r"):
                 selector.region = None
+                selector.selected_square = None
+                latest_predictions = None
+                legal_targets = []
                 selector.drag_start = selector.drag_end = None
                 selector.message = "Selection cleared - drag around the full 8x8 board"
             elif key == ord("s"):
@@ -291,8 +353,11 @@ def main() -> None:
     parser.add_argument("--window-title", help="Select a visible window by title substring")
     parser.add_argument("--screenshot", type=Path,
                         help="Path used when you press S to save the current browser frame.")
+    parser.add_argument("--samples", type=Path, help="Calibration JSON created by rooki.calibrate.")
+    parser.add_argument("--turn", choices=("white", "black"), default="white",
+                        help="Side to move in the visible position.")
     args = parser.parse_args()
-    run_live_preview(args.fps, args.screenshot, args.window_title)
+    run_live_preview(args.fps, args.screenshot, args.window_title, args.samples, args.turn)
 
 
 if __name__ == "__main__":
