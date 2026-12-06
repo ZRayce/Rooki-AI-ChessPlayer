@@ -1,125 +1,298 @@
-"""Screen capture and manual chessboard calibration.
+"""Continuous, occlusion-independent capture of a selected Windows application window.
 
-This is the v0.3 vision foundation: it captures the desktop and lets the
-operator select the board region. It deliberately does not read pieces or
-control the mouse yet.
+Rooki captures the browser window itself with Windows Graphics Capture (WGC),
+so the preview can overlap the browser without hiding the captured pixels.
 """
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+import ctypes
+from ctypes import wintypes
 from pathlib import Path
+import threading
+
+from .board_geometry import BoardRegion, screen_square_to_chess
 
 import cv2
-import mss
 import numpy as np
 
-
-@dataclass(frozen=True)
-class BoardRegion:
-    left: int
-    top: int
-    width: int
-    height: int
-
-    @property
-    def right(self) -> int:
-        return self.left + self.width
-
-    @property
-    def bottom(self) -> int:
-        return self.top + self.height
-
-    def square_center(self, file_index: int, rank_index: int) -> tuple[int, int]:
-        """Return a pixel center; indices are measured from the image's top-left."""
-        if not 0 <= file_index < 8 or not 0 <= rank_index < 8:
-            raise ValueError("Board indices must be between 0 and 7.")
-        return (
-            self.left + round((file_index + 0.5) * self.width / 8),
-            self.top + round((rank_index + 0.5) * self.height / 8),
-        )
+WINDOW_NAME = "Rooki - live window vision"
 
 
-def capture_screen(monitor: int = 1) -> np.ndarray:
-    """Capture a monitor as a BGR image. Monitor 0 means the virtual desktop."""
-    with mss.mss() as session:
-        if monitor < 0 or monitor >= len(session.monitors):
-            raise ValueError(
-                f"Monitor {monitor} not found. Available monitor indices: "
-                f"0 to {len(session.monitors) - 1}."
+def _validate_region(x: int, y: int, width: int, height: int) -> BoardRegion:
+    if width < 80 or height < 80:
+        raise ValueError("Selection is too small; select the full chessboard.")
+    if not 0.85 <= width / height <= 1.15:
+        raise ValueError("The selected board region should be roughly square.")
+    return BoardRegion(x, y, width, height)
+
+
+class BoardSelector:
+    """Non-blocking click-and-drag selector used by the live preview."""
+
+    def __init__(self) -> None:
+        self.drag_start: tuple[int, int] | None = None
+        self.drag_end: tuple[int, int] | None = None
+        self.region: BoardRegion | None = None
+        self.message = "Click and drag around the full 8x8 board"
+
+    def on_mouse(self, event: int, x: int, y: int, _flags: int, _param: object) -> None:
+        if event == cv2.EVENT_LBUTTONDOWN:
+            self.drag_start = (x, y)
+            self.drag_end = (x, y)
+        elif event == cv2.EVENT_MOUSEMOVE and self.drag_start is not None:
+            self.drag_end = (x, y)
+        elif event == cv2.EVENT_LBUTTONUP and self.drag_start is not None:
+            self.drag_end = (x, y)
+            x1, y1 = self.drag_start
+            x2, y2 = self.drag_end
+            left, top = min(x1, x2), min(y1, y2)
+            try:
+                self.region = _validate_region(left, top, abs(x2 - x1), abs(y2 - y1))
+                self.message = "Board selected - drag again to adjust, R to reset"
+            except ValueError as exc:
+                self.region = None
+                self.message = str(exc)
+            self.drag_start = None
+
+
+def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str) -> np.ndarray:
+    preview = frame.copy()
+    region = selector.region
+    if region is not None:
+        cv2.rectangle(preview, (region.left, region.top),
+                      (region.right, region.bottom), (0, 220, 80), 2)
+        # Use stronger grid lines and high-contrast coordinate tags. The old
+        # 0.32 font was too tiny once the browser preview was scaled to fit.
+        cell_w = region.width / 8
+        cell_h = region.height / 8
+        font_scale = max(0.48, min(0.72, min(cell_w, cell_h) / 105))
+        font_thickness = 2 if min(cell_w, cell_h) >= 55 else 1
+        for i in range(1, 8):
+            x = region.left + round(i * cell_w)
+            y = region.top + round(i * cell_h)
+            cv2.line(preview, (x, region.top), (x, region.bottom), (0, 235, 105), 2, cv2.LINE_AA)
+            cv2.line(preview, (region.left, y), (region.right, y), (0, 235, 105), 2, cv2.LINE_AA)
+        for row in range(8):
+            for col in range(8):
+                label = screen_square_to_chess(col, row, orientation)
+                x0, y0, _x1, _y1 = region.square_rect(col, row)
+                (text_w, text_h), baseline = cv2.getTextSize(
+                    label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, font_thickness
+                )
+                pad_x, pad_y = 5, 4
+                tag_right = min(x0 + text_w + pad_x * 2, region.right)
+                tag_bottom = min(y0 + text_h + baseline + pad_y * 2, region.bottom)
+                cv2.rectangle(preview, (x0, y0), (tag_right, tag_bottom),
+                              (18, 28, 24), -1)
+                cv2.rectangle(preview, (x0, y0), (tag_right, tag_bottom),
+                              (0, 210, 100), 1, cv2.LINE_AA)
+                cv2.putText(preview, label, (x0 + pad_x, y0 + text_h + pad_y),
+                            cv2.FONT_HERSHEY_SIMPLEX, font_scale, (255, 255, 255),
+                            font_thickness, cv2.LINE_AA)
+    if selector.drag_start is not None and selector.drag_end is not None:
+        cv2.rectangle(preview, selector.drag_start, selector.drag_end, (0, 190, 255), 2)
+
+    # A larger, plain-language HUD keeps the controls readable without
+    # requiring the user to remember keyboard shortcuts.
+    hud_height = 104
+    cv2.rectangle(preview, (0, 0), (preview.shape[1], hud_height), (22, 25, 24), -1)
+    cv2.putText(preview, f"ROOKI VISION  |  {selector.message[:90]}", (14, 23),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.58, (255, 255, 255), 1, cv2.LINE_AA)
+    orientation_help = (
+        "ORIENTATION: WHITE bottom = a1 bottom-left  |  BLACK bottom = h1 bottom-left"
+    )
+    cv2.putText(preview, orientation_help, (14, 49),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.48, (120, 235, 165), 1, cv2.LINE_AA)
+    cv2.putText(preview, "1) DRAG around the full 8x8 board   2) Press O if the labels face the wrong way",
+                (14, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (235, 235, 235), 1, cv2.LINE_AA)
+    cv2.putText(preview, "O = flip   |   R = clear selection   |   S = save screenshot   |   Q / ESC = quit",
+                (14, 97), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (195, 205, 195), 1, cv2.LINE_AA)
+    return preview
+
+
+def _visible_windows() -> list[tuple[int, str]]:
+    """List visible, reasonably sized top-level windows using Win32."""
+    if __import__("sys").platform != "win32":
+        raise RuntimeError("Window capture currently requires Windows 10/11.")
+
+    user32 = ctypes.windll.user32
+    windows: list[tuple[int, str]] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def enum_callback(hwnd: wintypes.HWND, _lparam: wintypes.LPARAM) -> bool:
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        title_buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, title_buf, length + 1)
+        title = title_buf.value.strip()
+        if not title or "rooki - live window vision" in title.lower():
+            return True
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return True
+        if rect.right - rect.left < 400 or rect.bottom - rect.top < 250:
+            return True
+        windows.append((int(hwnd), title))
+        return True
+
+    user32.EnumWindows(enum_callback, 0)
+    return windows
+
+
+def _choose_window(window_title: str | None) -> tuple[int, str]:
+    windows = _visible_windows()
+    if window_title:
+        matches = [(hwnd, title) for hwnd, title in windows
+                   if window_title.casefold() in title.casefold()]
+        if not matches:
+            choices = "\n".join(f"  - {title}" for _, title in windows)
+            raise RuntimeError(
+                f"No visible window title contains {window_title!r}. "
+                f"Visible windows:\n{choices}"
             )
-        shot = np.asarray(session.grab(session.monitors[monitor]))
-    return cv2.cvtColor(shot, cv2.COLOR_BGRA2BGR)
+        return matches[0]
 
+    if not windows:
+        raise RuntimeError("No suitable visible application windows were found.")
 
-def select_board(image: np.ndarray) -> BoardRegion:
-    """Ask the user to draw a rectangle around the full 8x8 board."""
-    x, y, width, height = cv2.selectROI(
-        "Rooki - select the full chessboard, then press ENTER",
-        image,
-        showCrosshair=True,
-        fromCenter=False,
-    )
-    cv2.destroyWindow("Rooki - select the full chessboard, then press ENTER")
-    if width == 0 or height == 0:
-        raise RuntimeError("Board selection cancelled.")
-    ratio = width / height
-    if not 0.85 <= ratio <= 1.15:
-        raise ValueError(
-            "The selected region should be roughly square. Please include "
-            "the full 8x8 board, but not the surrounding page."
-        )
-    return BoardRegion(int(x), int(y), int(width), int(height))
-
-
-def preview_board(image: np.ndarray, region: BoardRegion) -> None:
-    """Draw the calibrated board boundary and 8x8 grid for visual inspection."""
-    preview = image.copy()
-    cv2.rectangle(
-        preview,
-        (region.left, region.top),
-        (region.right, region.bottom),
-        (0, 220, 80),
-        3,
-    )
-    for index in range(1, 8):
-        x = region.left + round(index * region.width / 8)
-        y = region.top + round(index * region.height / 8)
-        cv2.line(preview, (x, region.top), (x, region.bottom), (0, 220, 80), 1)
-        cv2.line(preview, (region.left, y), (region.right, y), (0, 220, 80), 1)
-    cv2.imshow("Rooki - board detection preview (Q or ESC to close)", preview)
+    print("\nChoose the browser/app window Rooki should watch:")
+    for index, (_hwnd, title) in enumerate(windows, start=1):
+        print(f"  {index}. {title}")
     while True:
-        key = cv2.waitKey(30) & 0xFF
-        if key in (ord("q"), 27):
-            break
-    cv2.destroyAllWindows()
+        answer = input("Window number: ").strip()
+        try:
+            selected = int(answer)
+            if 1 <= selected <= len(windows):
+                return windows[selected - 1]
+        except ValueError:
+            pass
+        print(f"Enter a number from 1 to {len(windows)}.")
+
+
+def run_live_preview(fps: int = 12, screenshot: Path | None = None,
+                     window_title: str | None = None) -> None:
+    """Capture a selected app window independently of other windows covering it."""
+    if not 1 <= fps <= 60:
+        raise ValueError("FPS must be between 1 and 60.")
+
+    try:
+        from windows_capture import WindowsCapture
+    except ImportError as exc:
+        raise RuntimeError(
+            "Window capture dependency is missing. Run: pip install -e ."
+        ) from exc
+
+    hwnd, selected_title = _choose_window(window_title)
+    selector = BoardSelector()
+    orientation = "white-bottom"
+    screenshot_path = screenshot or Path("data") / "rooki-window-capture.png"
+    latest: dict[str, np.ndarray | None] = {"frame": None}
+    frame_lock = threading.Lock()
+    capture_closed = threading.Event()
+    callback_errors: list[BaseException] = []
+
+    capture = WindowsCapture(
+        cursor_capture=True,
+        draw_border=False,
+        minimum_update_interval=max(1, round(1000 / fps)),
+        window_hwnd=hwnd,
+    )
+
+    @capture.event
+    def on_frame_arrived(frame, _capture_control) -> None:
+        try:
+            bgr = frame.convert_to_bgr().frame_buffer.copy()
+            with frame_lock:
+                latest["frame"] = bgr
+        except BaseException as exc:
+            callback_errors.append(exc)
+
+    @capture.event
+    def on_closed() -> None:
+        capture_closed.set()
+
+    control = None
+    cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
+    cv2.setMouseCallback(WINDOW_NAME, selector.on_mouse)
+    print(f"Capturing window: {selected_title}")
+    print("WGC capture is independent of preview overlap.")
+    print("ON SCREEN: drag around the full 8x8 board; press O if the labels face the wrong way.")
+    print("WHITE bottom = a1 bottom-left. BLACK bottom = h1 bottom-left.")
+    print("O = flip | R = clear selection | S = save screenshot | Q/ESC = quit.")
+    print("Keep the browser restored (not minimized).")
+
+    try:
+        control = capture.start_free_threaded()
+        delay_ms = max(1, round(1000 / fps))
+        while True:
+            if callback_errors:
+                raise RuntimeError(f"Window capture callback failed: {callback_errors[0]}")
+            with frame_lock:
+                frame = latest["frame"].copy() if latest["frame"] is not None else None
+
+            if frame is None:
+                waiting = np.zeros((480, 800, 3), dtype=np.uint8)
+                cv2.putText(waiting, "Waiting for browser window frames...",
+                            (30, 235), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                            (230, 230, 230), 2, cv2.LINE_AA)
+                cv2.imshow(WINDOW_NAME, waiting)
+            else:
+                cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation))
+
+            key = cv2.waitKey(delay_ms) & 0xFF
+            if key in (ord("q"), 27):
+                break
+            if key == ord("o"):
+                orientation = ("black-bottom" if orientation == "white-bottom"
+                               else "white-bottom")
+                selector.message = f"Orientation set to {orientation}"
+            elif key == ord("r"):
+                selector.region = None
+                selector.drag_start = selector.drag_end = None
+                selector.message = "Selection cleared - drag around the full 8x8 board"
+            elif key == ord("s"):
+                if frame is None:
+                    selector.message = "No browser frame available yet"
+                else:
+                    screenshot_path.parent.mkdir(parents=True, exist_ok=True)
+                    if cv2.imwrite(str(screenshot_path), frame):
+                        print(f"Screenshot saved to {screenshot_path}")
+                        selector.message = f"Screenshot saved: {screenshot_path}"
+                    else:
+                        selector.message = "Could not save screenshot; check folder permissions"
+
+            if capture_closed.is_set():
+                selector.message = "The selected browser window was closed"
+                break
+    finally:
+        if control is not None:
+            control.stop()
+            control.wait()
+        cv2.destroyAllWindows()
+
+    if selector.region:
+        r = selector.region
+        print(f"Selected board (window-relative): left={r.left}, top={r.top}, "
+              f"width={r.width}, height={r.height}")
+        print("Window capture and board geometry are ready. Piece recognition comes next.")
+    else:
+        print("No board region selected.")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Rooki v0.3 screen vision foundation")
-    parser.add_argument("--monitor", type=int, default=1, help="mss monitor index (default: 1)")
-    parser.add_argument(
-        "--screenshot",
-        type=Path,
-        help="Optionally save the captured screen image to this path.",
+    parser = argparse.ArgumentParser(
+        description="Rooki v0.3.3 occlusion-independent Windows application capture"
     )
+    parser.add_argument("--fps", type=int, default=12, help="Preview rate, 1-60 (default: 12)")
+    parser.add_argument("--window-title", help="Select a visible window by title substring")
+    parser.add_argument("--screenshot", type=Path,
+                        help="Path used when you press S to save the current browser frame.")
     args = parser.parse_args()
-
-    image = capture_screen(args.monitor)
-    if args.screenshot:
-        args.screenshot.parent.mkdir(parents=True, exist_ok=True)
-        if not cv2.imwrite(str(args.screenshot), image):
-            raise OSError(f"Could not save screenshot to {args.screenshot}")
-        print(f"Screenshot saved: {args.screenshot}")
-
-    print("Select the complete chessboard area in the window.")
-    region = select_board(image)
-    print(
-        f"Board region: left={region.left}, top={region.top}, "
-        f"width={region.width}, height={region.height}"
-    )
-    print("Previewing the 8x8 grid. Press Q or ESC to close.")
-    preview_board(image, region)
+    run_live_preview(args.fps, args.screenshot, args.window_title)
 
 
 if __name__ == "__main__":
