@@ -10,6 +10,8 @@ from dataclasses import dataclass
 import json
 import os
 import sys
+import threading
+from pathlib import Path
 from typing import Callable, Iterator
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
@@ -174,11 +176,51 @@ class LichessBotAdapter:
 
     def __init__(self, api: LichessAPI, *, allow_users: set[str],
                  player: AutonomousPlayer | None = None,
-                 on_message: Callable[[str], None] = print) -> None:
+                 on_message: Callable[[str], None] = print,
+                 voice_model: Path | None = None) -> None:
         self.api = api
         self.allow_users = {name.casefold() for name in allow_users}
         self.player = player or AutonomousPlayer()
         self.on_message = on_message
+        self.voice_model = Path(voice_model) if voice_model else None
+        self._paused = threading.Event()
+        self._stop = threading.Event()
+        self._speech = None
+
+    def _say(self, message: str) -> None:
+        self.on_message(message)
+        if self._speech is not None:
+            try:
+                self._speech.speak(message)
+            except Exception as exc:
+                self.on_message(f"Rooki TTS warning: {exc}")
+
+    def handle_voice_command(self, command) -> None:
+        if command.name == "pause":
+            self._paused.set()
+            self._say("Okay, I'll hold my moves. Say resume when you're ready.")
+        elif command.name == "resume":
+            self._paused.clear()
+            self._say("I'm back! I'll wait for my turn.")
+        elif command.name == "status":
+            state = "paused" if self._paused.is_set() else "ready"
+            self._say(f"I'm {state}. Lichess decides whose turn it is.")
+        elif command.name == "help":
+            self._say("You can say pause, resume, or status. Say Hey Rooki first, or tap F2.")
+        elif command.name == "set_color":
+            self._say("Lichess assigns my color for each game, so I'll play the side the server gives me.")
+
+    def _voice_worker(self) -> None:
+        try:
+            from .voice import SpeechOutput, VoskVoiceListener
+            try:
+                self._speech = SpeechOutput()
+            except RuntimeError as exc:
+                self.on_message(str(exc) + " Voice commands will still work without spoken replies.")
+            listener = VoskVoiceListener(self.voice_model, self.handle_voice_command)
+            listener.run(self._stop)
+        except Exception as exc:
+            self.on_message(f"Rooki voice listener stopped: {exc}")
 
     @staticmethod
     def _casual_standard_challenge(challenge: dict) -> bool:
@@ -194,6 +236,12 @@ class LichessBotAdapter:
         last_planned_position = None
 
         for event in self.api.stream_game(game_id):
+            if self._stop.is_set():
+                return
+            while self._paused.is_set() and not self._stop.is_set():
+                self._stop.wait(0.1)
+            if self._stop.is_set():
+                return
             kind = event.get("type")
             if kind == "gameFull":
                 game = game_from_lichess_state_event(event, username)
@@ -232,6 +280,9 @@ class LichessBotAdapter:
             self.on_message(f"Rooki plays {plan.san} ({plan.uci})")
 
     def run(self) -> None:
+        if self.voice_model is not None:
+            voice_thread = threading.Thread(target=self._voice_worker, daemon=True)
+            voice_thread.start()
         account = self.api.account()
         username = account.get("id")
         if not username:
