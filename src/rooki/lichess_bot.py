@@ -22,6 +22,8 @@ import chess
 
 from .autonomous import AutonomousPlayer, MovePlan
 from .archive import archive_game
+from .brain import BeginnerBrain
+from .memory import RookiMemory
 from .personality import RookiPersonality
 
 
@@ -181,10 +183,12 @@ class LichessBotAdapter:
                  player: AutonomousPlayer | None = None,
                  on_message: Callable[[str], None] = print,
                  voice_model: Path | None = None,
-                 personality: RookiPersonality | None = None) -> None:
+                 personality: RookiPersonality | None = None,
+                 memory: RookiMemory | None = None) -> None:
         self.api = api
         self.allow_users = {name.casefold() for name in allow_users}
-        self.player = player or AutonomousPlayer()
+        self.memory = memory or RookiMemory()
+        self.player = player or AutonomousPlayer(BeginnerBrain(memory=self.memory))
         self.personality = personality or RookiPersonality()
         self.on_message = on_message
         self.voice_model = Path(voice_model) if voice_model else None
@@ -281,7 +285,8 @@ class LichessBotAdapter:
             if status != "started":
                 try:
                     archived = archive_game(
-                        board, state, white_name=white_name, black_name=black_name
+                        board, state, white_name=white_name, black_name=black_name,
+                        memory=self.memory, rooki_color=player_color,
                     )
                     self._say(self.personality.game_end(status))
                     self._say(f"Saved game #{archived.game_id} to my notebook.")
