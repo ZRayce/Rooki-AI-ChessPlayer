@@ -58,7 +58,7 @@ class StrategicBrain:
         self.nodes += 1
         if board.is_checkmate():
             return -MATE_SCORE + ply
-        if board.is_stalemate() or board.is_insufficient_material():
+        if self._is_draw(board):
             return 0
         if depth <= 0:
             return self._quiescence(board, alpha, beta, ply, remaining=6)
@@ -89,12 +89,32 @@ class StrategicBrain:
         self.nodes += 1
         if board.is_checkmate():
             return -MATE_SCORE + ply
-        if board.is_stalemate() or board.is_insufficient_material():
+        if self._is_draw(board):
             return 0
         in_check = board.is_check()
         stand_pat = self._evaluate(board)
         if remaining <= 0:
-            return stand_pat
+            if not in_check:
+                return stand_pat
+            # A checked side cannot "stand pat". Even at the quiescence cap,
+            # search every legal evasion one ply before evaluating the result.
+            evasions = list(board.legal_moves)
+            if not evasions:
+                return -MATE_SCORE + ply
+            best = -float("inf")
+            for move in evasions:
+                board.push(move)
+                try:
+                    if board.is_checkmate():
+                        score = -MATE_SCORE + ply + 1
+                    elif self._is_draw(board):
+                        score = 0
+                    else:
+                        score = -self._evaluate(board)
+                finally:
+                    board.pop()
+                best = max(best, score)
+            return best
         if not in_check:
             if stand_pat >= beta:
                 return stand_pat
@@ -122,6 +142,18 @@ class StrategicBrain:
             if alpha >= beta:
                 break
         return value
+
+    @staticmethod
+    def _is_draw(board: chess.Board) -> bool:
+        """Recognize automatic and claimable draw conditions during search."""
+        return (
+            board.is_stalemate()
+            or board.is_insufficient_material()
+            or board.is_seventyfive_moves()
+            or board.is_fivefold_repetition()
+            or board.is_fifty_moves()
+            or board.is_repetition(3)
+        )
 
     @staticmethod
     def _move_order(board: chess.Board, move: chess.Move) -> int:
