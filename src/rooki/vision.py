@@ -276,16 +276,30 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     voice_commands: SimpleQueue = SimpleQueue()
     voice_stop = threading.Event()
     voice_thread = None
+    voice_state = {"status": "Voice: disabled" if not voice_listen else "Starting microphone…"}
     if voice_listen:
         from .voice import VoskVoiceListener
-        listener = VoskVoiceListener(voice_model, voice_commands.put)
+        listener = VoskVoiceListener(
+            voice_model, voice_commands.put,
+            on_status=lambda value: voice_state.update(status=value),
+        )
+
+        def run_voice_listener() -> None:
+            try:
+                listener.run(voice_stop)
+            except Exception as exc:
+                voice_state["status"] = f"Voice error: {exc}"
+                print(f"ROOKI VOICE ERROR: {exc}", flush=True)
+
         voice_thread = threading.Thread(
-            target=listener.run, args=(voice_stop,), name="rooki-voice-listener", daemon=True
+            target=run_voice_listener, name="rooki-voice-listener", daemon=True
         )
         voice_thread.start()
 
     def announce(line: str) -> None:
         print("ROOKI:", line, flush=True)
+        if controls is not None:
+            controls.set_live_data(commentary=line)
         if speech is not None:
             try:
                 speech.speak(line, personality.mood)
@@ -572,7 +586,18 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         latest_predictions = recognize_board(mapped, recognizer)
                         uncertain = [sq for sq, pred in latest_predictions.items() if not pred.accepted]
                         if uncertain:
-                            raise ValueError("Uncertain squares: " + ", ".join(uncertain[:12]))
+                            details = []
+                            for square in uncertain[:8]:
+                                prediction = latest_predictions[square]
+                                nearest = ", ".join(
+                                    f"{label}:{distance:.2f}"
+                                    for label, distance in prediction.alternatives[:2]
+                                )
+                                details.append(f"{square} [{nearest or 'no class match'}]")
+                            raise ValueError(
+                                "Low-confidence squares (best/runner-up distance): "
+                                + "; ".join(details)
+                            )
                         symbols = {sq: pred.label for sq, pred in latest_predictions.items()}
                         board = board_from_recognition(symbols, turn=turn)
                         previous_trusted = board_tracker.board
@@ -584,7 +609,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             last_move = stable_board.peek()
                             bot_color = color_for_seat(play_as, orientation)
                             if previous_trusted.turn != bot_color:
-                                announce(personality.opponent_move(previous_trusted.san(last_move)))
+                                detected_san = previous_trusted.san(last_move)
+                                if controls is not None:
+                                    controls.set_live_data(detected=detected_san)
+                                announce(personality.opponent_move(detected_san))
                         current_board = stable_board
                         if stable_board is None:
                             selector.mouse_armed = False
@@ -633,6 +661,11 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                         selector.message = f"Checkpoint save failed: {exc}"
                             legal_targets = legal_destinations(stable_board, selector.selected_square) if selector.selected_square else []
                             selector.legal_targets = legal_targets
+                            if controls is not None:
+                                side_to_move = "White" if stable_board.turn == chess.WHITE else "Black"
+                                controls.set_live_data(
+                                    board=f"Verified • {side_to_move} to move • 64/64 squares accepted"
+                                )
                             if expected_position_key is not None and time.monotonic() >= expected_verify_after:
                                 if position_key(stable_board) == expected_position_key:
                                     position_message = "MOVE VERIFIED - stable board matches expected position"
@@ -677,6 +710,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                 current_board, plan.uci, selector.region, orientation
                             )
                             announce(personality.own_move(current_board, move))
+                            if controls is not None:
+                                controls.set_live_data(rooki=plan.san)
                             expected = current_board.copy()
                             expected.push(move)
                             expected_position_key = position_key(expected)
@@ -750,6 +785,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 if auto_paused:
                     panel_status = "Paused • " + panel_status
                 controls.set_status(panel_status)
+                controls.set_live_data(
+                    board=position_message,
+                    voice=voice_state["status"],
+                )
                 last_panel_update = time.monotonic()
 
             key = cv2.waitKey(delay_ms if preview_visible else 1) & 0xFF
