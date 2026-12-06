@@ -1,4 +1,27 @@
-# Rooki.exe — v0.4 Piece Recognition & Legal Chess Moves
+# Rooki.exe — v0.5 Guarded Mouse Move Control
+
+## v0.5 guarded move execution
+
+- Adds Windows mouse control that maps captured-window coordinates to the target browser client area.
+- Executes only moves that are legal in the currently recognized python-chess position.
+- Integrates source-square selection, legal-destination selection, explicit mouse arming, pause/disarm, and post-move board verification into the live preview.
+- Mouse control is opt-in with `--enable-mouse` and remains disarmed until **M** is pressed. **P** immediately disarms it.
+- After sending a move, Rooki waits for the recognized piece placement to match the expected position. A mismatch disarms mouse control.
+
+### Try guarded mouse moves
+
+1. Calibrate the current board theme as described below and ensure the board is fully recognized.
+2. Start vision with the correct side to move and opt in to mouse control:
+
+~~~powershell
+python -m rooki.vision --samples data\\piece_samples.json --turn white --enable-mouse
+~~~
+
+3. Select the full board region. Click one of Rooki's pieces to show legal destinations.
+4. Press **M** to arm mouse control. Click one of the highlighted legal destinations to drag the piece on the browser board.
+5. Rooki disarms after each move and checks that the visible position changed as expected. Press **M** again for the next move. Press **P** at any time to pause/disarm; **Q** exits.
+
+Use `--turn black` when Black is to move. The side-to-move value alternates after each successfully sent move. Mouse control is disabled by default and should first be tested on a local board or another environment where automation is permitted. Coordinate mapping can vary with Windows display scaling and browser capture behavior; verify the first move carefully.
 
 ## v0.4 foundation
 
@@ -64,7 +87,7 @@ This is geometry/orientation only, not automatic piece recognition. Orientation 
 - Non-blocking click-and-drag board selection.
 - Live 8x8 grid overlay and keyboard controls.
 
-Automatic turn detection, live legal-move overlay integration, mouse control, and voice are upcoming steps.
+Automatic opponent-move tracking, voice interaction, and robust automatic turn inference remain upcoming steps.
 
 ## Windows 11 setup
 
@@ -119,17 +142,19 @@ python -m rooki
 
 ## Important boundaries
 
-- Live vision captures a selected application window and overlays a manually selected board rectangle. It does not yet draw recognized pieces or legal-move destinations on the live preview, click, drag, or interact with a chess website. The v0.4 recognition and legal-move modules are available as a separate foundation.
+- Piece recognition requires calibration against the active board theme and piece set. If recognition is uncertain, Rooki refuses to construct a position or make a move.
+- The visible board does not reveal castling history or en-passant rights. These rights are not inferred from screenshots.
+- Mouse moves are opt-in, disarmed by default, and limited to legal moves from the currently recognized position. Always verify the target browser and board before arming.
 - Screen capture can include private information. Select only the intended browser window and save screenshots only when needed.
 - Test on a local board first. Any future automated play must respect the chess platform's rules and permissions.
 - Rooki's live move chooser remains intentionally weak and does not consult Stockfish.
 
-## Next v0.4 steps
+## Next v0.5 steps
 
-1. Connect calibrated recognition to the live preview and show confidence/uncertain squares.
-2. Add click-a-piece legal-destination highlights using the validated python-chess position.
-3. Improve automatic turn inference and recognize moves over time.
-4. Add safe move execution only in permitted test environments.
+1. Track opponent moves continuously and infer the side to move from board changes.
+2. Verify moves robustly across animation delays, captures, promotions, and browser scaling.
+3. Add a beginner move policy that selects among legal moves and feeds its choice into the guarded executor.
+4. Add voice commands for pause, resume, side assignment, and move corrections.
 
 ## Next v0.3 steps
 
