@@ -53,10 +53,11 @@ class LocalGameTests(unittest.TestCase):
         self.assertEqual(memory.lessons, [
             ("I should check my opponent's threats.", 42)
         ])
+        text_messages = [message for message in messages if isinstance(message, str)]
         self.assertTrue(any("New game" in message or "fresh board" in message
-                            or "ready" in message for message in messages))
-        self.assertTrue(any("Saved game #42" in message for message in messages))
-        self.assertTrue(any("Notebook:" in message for message in messages))
+                            or "ready" in message for message in text_messages))
+        self.assertTrue(any("Saved game #42" in message for message in text_messages))
+        self.assertTrue(any("Notebook:" in message for message in text_messages))
 
     def test_default_brain_receives_persistent_memory(self):
         memory = FakeMemory()
