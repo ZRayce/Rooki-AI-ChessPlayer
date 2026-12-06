@@ -1,3 +1,37 @@
+## Twitch chat integration
+
+Rooki can connect to Twitch using the current EventSub WebSocket and Helix chat APIs (rather than the legacy IRC connection):
+
+- Viewers can use `!rooki status` and `!rooki help`.
+- Only the broadcaster or a moderator can use `!rooki pause` and `!rooki resume`.
+- Chat controls pause/resume Rooki's Lichess move submissions; they do not alter the platform-assigned side or bypass game rules.
+
+### Twitch setup
+
+1. Register a Twitch developer application at https://dev.twitch.tv/console/apps and copy its Client ID.
+2. Create a user access token for the **same Twitch account that owns the channel**, with `user:read:chat` and `user:write:chat` scopes. The Twitch CLI can create a local testing token; see https://dev.twitch.tv/docs/chat/authenticating/.
+3. Set these variables in PowerShell:
+
+~~~powershell
+$env:TWITCH_CLIENT_ID = "YOUR_CLIENT_ID"
+$env:TWITCH_ACCESS_TOKEN = "YOUR_USER_ACCESS_TOKEN"
+$env:TWITCH_CHANNEL = "yourchannel"
+~~~
+
+4. Start Rooki with Twitch chat enabled:
+
+~~~powershell
+python -m rooki.lichess_bot --allow-user YourMainAccount --voice-model models\vosk-model-small-en-us-0.15 --twitch
+~~~
+
+Install the optional WebSocket dependency first:
+
+~~~powershell
+pip install -e ".[twitch]"
+~~~
+
+The initial connector uses the broadcaster's own token/account for the channel. A separate bot account requires the fuller cloud-chatbot authorization flow and is not assumed by this starter setup.
+
 ## Offline voice controls
 
 Rooki's voice listener is optional and runs locally with Vosk; it does not send microphone audio to a cloud speech service. It supports the preferred wake phrase and the F2 backup:
