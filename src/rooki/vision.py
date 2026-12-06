@@ -16,7 +16,7 @@ import chess
 
 from .board_geometry import BoardRegion, screen_square_to_chess, chess_square_to_screen, crop_squares
 from .board_detection import detect_board_region
-from .piece_recognition import PieceRecognizer, recognize_board
+from .piece_recognition import PieceRecognizer, recognize_board, create_start_position_profile
 from .legal_moves import board_from_recognition, legal_destinations
 from .board_tracking import StableBoardTracker
 from .screen_player import color_for_seat, plan_screen_move
@@ -220,7 +220,9 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                      window_title: str | None = None, samples_path: Path | list[Path] | None = None,
                      turn: str = "white", enable_mouse: bool = False,
                      auto_play: bool = False, play_as: str = "top",
-                     auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json")) -> bool:
+                     auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json"),
+                     floating_controls: bool = False, hide_preview: bool = False,
+                     orientation: str = "white-bottom", bootstrap_start: bool = False) -> bool:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
@@ -230,6 +232,12 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         raise ValueError("play_as must be top, bottom, white, or black.")
     if auto_play:
         enable_mouse = True
+    if hide_preview and not floating_controls:
+        raise ValueError("--hide-preview requires --floating-controls.")
+    if orientation not in {"white-bottom", "black-bottom"}:
+        raise ValueError("orientation must be white-bottom or black-bottom.")
+    if bootstrap_start and not auto_detect:
+        raise ValueError("--bootstrap-start requires automatic board detection.")
 
     try:
         from windows_capture import WindowsCapture
@@ -240,15 +248,20 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
 
     hwnd, selected_title = _choose_window(window_title)
     selector = BoardSelector()
-    orientation = "white-bottom"
     selector.orientation = orientation
     if isinstance(samples_path, list):
         recognizer = PieceRecognizer.load_many(
             path for path in samples_path if path.exists()
         ) if any(path.exists() for path in samples_path) else None
     else:
-        recognizer = PieceRecognizer.load(samples_path) if samples_path and samples_path.exists() else None
-    if auto_play and recognizer is None:
+        default_profile = Path("data/piece_samples_autostart.json")
+        profile_path = samples_path if samples_path is not None else default_profile
+        recognizer = (
+            PieceRecognizer.load(profile_path)
+            if not bootstrap_start and profile_path and profile_path.exists()
+            else None
+        )
+    if auto_play and recognizer is None and not bootstrap_start:
         raise RuntimeError("Auto-play needs calibrated piece samples. Capture a board with S, run rooki.calibrate, then pass --samples data/piece_samples.json.")
     if auto_play and recognizer is not None:
         try:
@@ -306,6 +319,15 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     control = None
     cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
     cv2.setMouseCallback(WINDOW_NAME, selector.on_mouse)
+    controls = None
+    preview_visible = not hide_preview
+    if floating_controls:
+        from .floating_controls import FloatingControls
+        controls = FloatingControls()
+        controls.start()
+        controls.set_status("Watching " + selected_title)
+    if not preview_visible:
+        cv2.setWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE, 0)
     print(f"Capturing window: {selected_title}")
     print("WGC capture is independent of preview overlap.")
     if auto_detect:
@@ -338,7 +360,41 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     try:
         control = capture.start_free_threaded()
         delay_ms = max(1, round(1000 / fps))
+        last_panel_update = 0.0
         while True:
+            if controls is not None:
+                stop_requested = False
+                for command in controls.drain_commands():
+                    if command == "stop":
+                        selector.message = "Stopped from floating controls"
+                        stop_requested = True
+                        break
+                    if command == "pause":
+                        selector.mouse_armed = False
+                        selector.requested_move = None
+                        auto_paused = True
+                        selector.message = "PAUSED from floating controls"
+                    elif command == "resume":
+                        if board_tracker.desynchronized or expected_position_key is not None:
+                            selector.message = "Cannot resume until board sync / move verification is resolved"
+                        else:
+                            auto_paused = False
+                            selector.message = "RESUMED from floating controls"
+                    elif command == "flip":
+                        orientation = "black-bottom" if orientation == "white-bottom" else "white-bottom"
+                        selector.orientation = orientation
+                        selector.selected_square = None
+                        selector.legal_targets = []
+                        legal_targets = []
+                        selector.message = f"Orientation set to {orientation}"
+                    elif command == "toggle_preview":
+                        preview_visible = not preview_visible
+                        cv2.setWindowProperty(
+                            WINDOW_NAME, cv2.WND_PROP_VISIBLE,
+                            1 if preview_visible else 0,
+                        )
+                if stop_requested:
+                    break
             if callback_errors:
                 raise RuntimeError(f"Window capture callback failed: {callback_errors[0]}")
             with frame_lock:
@@ -360,7 +416,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 cv2.putText(waiting, "Waiting for browser window frames...",
                             (30, 235), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
                             (230, 230, 230), 2, cv2.LINE_AA)
-                cv2.imshow(WINDOW_NAME, waiting)
+                if preview_visible:
+                    cv2.imshow(WINDOW_NAME, waiting)
             else:
                 if (auto_detect and selector.region is None
                         and time.monotonic() - last_board_detection >= 1.0):
@@ -378,6 +435,31 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             f"{detection.region.width}x{detection.region.height} "
                             f"(confidence {detection.confidence:.0%})."
                         )
+                if bootstrap_start and recognizer is None and selector.region is not None:
+                    screen_crops = list(crop_squares(frame, selector.region))
+                    mapped_crops = []
+                    for index, (_key, crop) in enumerate(screen_crops):
+                        row, col = divmod(index, 8)
+                        mapped_crops.append((
+                            screen_square_to_chess(col, row, orientation), crop
+                        ))
+                    try:
+                        recognizer = create_start_position_profile(
+                            mapped_crops, Path("data/piece_samples_autostart.json")
+                        )
+                        recognizer.validate_complete()
+                        selector.message = (
+                            "Theme bootstrapped from the standard starting position; "
+                            "checking recognition confidence"
+                        )
+                        print(
+                            "Created data/piece_samples_autostart.json from the visible "
+                            "standard starting position. Keep this board theme for future sessions."
+                        )
+                    except (OSError, ValueError) as exc:
+                        bootstrap_start = False
+                        selector.message = f"Auto-bootstrap failed safely: {exc}"
+                        print(selector.message)
                 if recognizer is not None and selector.region is not None and time.monotonic() - last_recognition >= 0.5:
                     try:
                         crops = list(crop_squares(frame, selector.region))
@@ -541,10 +623,20 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 if latest_predictions is not None:
                     cv2.putText(frame, position_message, (14, 153), cv2.FONT_HERSHEY_SIMPLEX,
                                 0.48, (100, 255, 150), 1, cv2.LINE_AA)
-                cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation,
-                                                     latest_predictions, legal_targets))
+                if preview_visible:
+                    cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation,
+                                                         latest_predictions, legal_targets))
 
-            key = cv2.waitKey(delay_ms) & 0xFF
+            if controls is not None and time.monotonic() - last_panel_update >= 0.5:
+                panel_status = position_message if current_board is not None else selector.message
+                if selector.selected_square and legal_targets:
+                    panel_status = "Legal from " + selector.selected_square + ": " + ", ".join(legal_targets)
+                if auto_paused:
+                    panel_status = "Paused • " + panel_status
+                controls.set_status(panel_status)
+                last_panel_update = time.monotonic()
+
+            key = cv2.waitKey(delay_ms if preview_visible else 1) & 0xFF
             if key in (ord("q"), 27):
                 break
             if key == ord("o"):
@@ -605,6 +697,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         if control is not None:
             control.stop()
             control.wait()
+        if controls is not None:
+            controls.stop()
         cv2.destroyAllWindows()
 
     closed_by_capture = capture_closed.is_set()
@@ -641,6 +735,14 @@ def main() -> None:
                         help="Reconnect capture after the selected window closes or capture errors occur.")
     parser.add_argument("--no-auto-detect", action="store_true",
                         help="Disable automatic board localization and select the board manually.")
+    parser.add_argument("--floating-controls", action="store_true",
+                        help="Show a compact always-on-top Rooki control panel.")
+    parser.add_argument("--hide-preview", action="store_true",
+                        help="Start with the large preview hidden (requires --floating-controls).")
+    parser.add_argument("--orientation", choices=("white-bottom", "black-bottom"),
+                        default="white-bottom", help="Orientation of the visible board.")
+    parser.add_argument("--bootstrap-start", action="store_true",
+                        help="Create a theme profile automatically ONLY when the board is at the standard initial position.")
     parser.add_argument("--play-as", choices=("top", "bottom", "white", "black"), default="top",
                         help="Rooki's seat/color; top is the default because the human is usually bottom.")
     args = parser.parse_args()
@@ -653,6 +755,8 @@ def main() -> None:
             args.turn, args.enable_mouse, args.auto_play, args.play_as,
             not args.no_auto_detect,
             None if args.no_checkpoint else args.checkpoint,
+            args.floating_controls, args.hide_preview,
+            args.orientation, args.bootstrap_start,
         )
 
     if not args.reconnect:

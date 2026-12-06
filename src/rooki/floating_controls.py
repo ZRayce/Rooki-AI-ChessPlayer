@@ -1,0 +1,115 @@
+"""Small always-on-top controls for the Rooki screen companion.
+
+Tk owns its own UI thread. The vision loop polls a thread-safe command queue,
+so OpenCV and capture state are only changed by the vision thread.
+"""
+from __future__ import annotations
+
+from queue import Empty, Queue
+import threading
+
+
+class FloatingControls:
+    """A compact Windows-friendly companion panel with thread-safe commands."""
+
+    VALID_COMMANDS = frozenset({"pause", "resume", "toggle_preview", "flip", "stop", "close"})
+
+    def __init__(self) -> None:
+        self._commands: Queue[str] = Queue()
+        self._status_lock = threading.Lock()
+        self._status = "Starting capture…"
+        self._thread: threading.Thread | None = None
+        self._ready = threading.Event()
+        self._closed = threading.Event()
+        self._shutdown = threading.Event()
+        self.error: BaseException | None = None
+
+    def start(self) -> None:
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(
+            target=self._run, name="rooki-floating-controls", daemon=True
+        )
+        self._thread.start()
+        if not self._ready.wait(timeout=5):
+            raise RuntimeError("Rooki floating controls did not initialize in time.")
+        if self.error is not None:
+            raise RuntimeError(f"Could not start Rooki floating controls: {self.error}") from self.error
+
+    def set_status(self, status: str) -> None:
+        with self._status_lock:
+            self._status = str(status)[:100]
+
+    def drain_commands(self) -> list[str]:
+        commands: list[str] = []
+        while True:
+            try:
+                commands.append(self._commands.get_nowait())
+            except Empty:
+                return commands
+
+    def stop(self) -> None:
+        if self._thread is None or self._closed.is_set():
+            return
+        self._shutdown.set()
+        self._thread.join(timeout=2)
+
+    def _run(self) -> None:
+        try:
+            import tkinter as tk
+
+            root = tk.Tk()
+            root.title("Rooki")
+            root.geometry("310x154+24+90")
+            root.resizable(False, False)
+            root.attributes("-topmost", True)
+            root.configure(bg="#171b22")
+            root.protocol("WM_DELETE_WINDOW", lambda: self._commands.put("stop"))
+
+            title = tk.Label(
+                root, text="♟  ROOKI", bg="#171b22", fg="#f3f5f7",
+                font=("Segoe UI", 12, "bold"), anchor="w",
+            )
+            title.pack(fill="x", padx=12, pady=(9, 2))
+            status = tk.Label(
+                root, text="Starting capture…", bg="#171b22", fg="#aeb8c5",
+                font=("Segoe UI", 9), anchor="w", justify="left", wraplength=280,
+            )
+            status.pack(fill="x", padx=12, pady=(0, 8))
+
+            buttons = tk.Frame(root, bg="#171b22")
+            buttons.pack(fill="x", padx=8, pady=2)
+
+            def add_button(label: str, command: str) -> None:
+                tk.Button(
+                    buttons, text=label, command=lambda: self._commands.put(command),
+                    bg="#303947", fg="#ffffff", activebackground="#46566b",
+                    activeforeground="#ffffff", relief="flat", bd=0,
+                    font=("Segoe UI", 9), padx=8, pady=6,
+                ).pack(side="left", expand=True, fill="x", padx=3)
+
+            add_button("Pause", "pause")
+            add_button("Resume", "resume")
+            add_button("Preview", "toggle_preview")
+            add_button("Flip", "flip")
+            add_button("Stop", "stop")
+            self._ready.set()
+
+            def refresh() -> None:
+                if self._shutdown.is_set():
+                    root.destroy()
+                    return
+                if self._closed.is_set():
+                    return
+                with self._status_lock:
+                    current = self._status
+                status.configure(text=current)
+                root.after(250, refresh)
+
+            root.after(100, refresh)
+            root.mainloop()
+        except BaseException as exc:
+            self.error = exc
+            self._ready.set()
+        finally:
+            self._closed.set()

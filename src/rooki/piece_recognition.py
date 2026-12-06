@@ -162,3 +162,51 @@ def recognize_board(square_crops: Iterable[tuple[str, np.ndarray]],
     for square, crop in square_crops:
         result[square] = recognizer.predict(crop)
     return result
+
+
+def create_start_position_profile(
+    mapped_crops: Iterable[tuple[str, np.ndarray]],
+    output_path: str | Path | None = None,
+) -> "PieceRecognizer":
+    """Bootstrap a theme profile from a board explicitly known to be at move 1.
+
+    The caller must map each image crop to its correct algebraic square and the
+    visible board must be the standard initial position. This is not a
+    zero-shot recognizer for arbitrary mid-game positions.
+    """
+    import chess
+
+    initial = chess.Board()
+    samples: list[tuple[str, np.ndarray]] = []
+    encoded_samples: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for square, image in mapped_crops:
+        if square not in chess.SQUARE_NAMES or square in seen:
+            raise ValueError(f"Invalid or duplicate bootstrap square: {square!r}")
+        seen.add(square)
+        piece = initial.piece_at(chess.parse_square(square))
+        label = piece.symbol() if piece else "."
+        samples.append((label, image))
+        if output_path is not None:
+            ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 95])
+            if not ok:
+                raise ValueError(f"Could not encode bootstrap sample for {square}.")
+            encoded_samples.append({
+                "label": label,
+                "jpeg": base64.b64encode(encoded.tobytes()).decode("ascii"),
+            })
+
+    if seen != set(chess.SQUARE_NAMES):
+        missing = sorted(set(chess.SQUARE_NAMES) - seen)
+        raise ValueError("Bootstrap needs all 64 board squares; missing: " + ", ".join(missing))
+
+    recognizer = PieceRecognizer(samples)
+    recognizer.validate_complete()
+    if output_path is not None:
+        destination = Path(output_path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(
+            json.dumps({"version": 1, "samples": encoded_samples}, separators=(",", ":")),
+            encoding="utf-8",
+        )
+    return recognizer

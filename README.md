@@ -1,4 +1,4 @@
-# Rooki.exe — v1.2.2 screen-first autonomous chess streamer
+# Rooki.exe — v1.3 floating desktop chess companion
 
 > Every move is a lesson. Every loss is a level up.
 
@@ -122,3 +122,37 @@ python -m rooki.vision --window-title "Chrome" --samples data/piece_samples.json
 ```
 
 Rooki retries capture with a 1, 2, 4... second backoff capped at 30 seconds. Reconnection restores the saved legal history only when the visible placement, requested side-to-move, and selected window title match. A mismatch starts a fresh tracked position and requires normal synchronization checks.
+
+
+## v1.3 floating desktop companion
+
+Start Rooki with a small always-on-top control panel and keep the large OpenCV
+preview hidden while window capture continues in the background:
+
+```powershell
+python -m rooki.vision --window-title "Brave" --floating-controls --hide-preview
+```
+
+The floating panel provides **Pause**, **Resume**, **Preview**, **Flip**, and
+**Stop**. The Preview button shows or hides the large diagnostic view without
+stopping Windows Graphics Capture. The panel also reports board/recognition
+status and legal destinations after a square has been selected in the preview.
+
+For a fresh local practice board that is visibly at the standard starting
+position, Rooki can bootstrap a piece-theme profile without the manual
+calibration clicks:
+
+```powershell
+python -m rooki.vision --window-title "Brave" --floating-controls --hide-preview --bootstrap-start --orientation white-bottom --auto-play --play-as top
+```
+
+Use `--orientation black-bottom` if the board is flipped. The orientation must
+be correct **before** bootstrap. This bootstrap is only valid when all 64
+squares show the standard initial chess position; it is not a general
+mid-game/zero-shot piece recognizer. Rooki saves the generated theme profile to
+`data/piece_samples_autostart.json` for later sessions. For games already in
+progress, use a previously calibrated theme profile or a matching saved
+profile. Uncertain recognition still blocks moves.
+
+Use this only on local practice/analysis boards or environments where
+automation is explicitly permitted—never rated human games.
