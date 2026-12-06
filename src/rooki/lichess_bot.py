@@ -25,7 +25,7 @@ from .archive import archive_game
 from .brain import BeginnerBrain
 from .memory import RookiMemory
 from .personality import RookiPersonality
-from .guardrails import challenge_decision, move_submission_decision
+from .guardrails import challenge_decision, move_submission_decision, voice_command_allowed
 
 
 class LichessAPIError(RuntimeError):
@@ -206,6 +206,9 @@ class LichessBotAdapter:
                 self.on_message(f"Rooki TTS warning: {exc}")
 
     def handle_voice_command(self, command) -> None:
+        if not voice_command_allowed(command.name):
+            self._say("I don't recognize that as an approved control command.")
+            return
         if command.name == "pause":
             self._paused.set()
             self._say("Okay, I'll hold my moves. Say resume when you're ready.")
