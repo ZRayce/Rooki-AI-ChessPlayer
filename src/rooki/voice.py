@@ -18,16 +18,27 @@ class VoiceCommand:
 
 
 def parse_command(transcript: str) -> VoiceCommand | None:
-    """Turn a recognized sentence into a small, explicit game-control command."""
+    """Turn a recognized sentence into a small, explicit game-control command.
+
+    Negated or contradictory control phrases are ignored rather than guessed.
+    """
     text = re.sub(r"[^a-z0-9' ]+", " ", transcript.casefold())
     text = " ".join(text.split())
     if not text:
         return None
 
-    if re.search(r"\b(pause|stop moving|hold on|wait a second)\b", text):
+    if re.search(r"\b(?:don't|do not|never|no need to)\s+(?:pause|stop|resume|continue)\b", text):
+        return None
+
+    pause = re.search(r"\b(pause|stop moving|hold on|wait a second)\b", text)
+    resume = re.search(r"\b(resume|continue|unpause|go ahead)\b", text)
+    if pause and resume:
+        return None
+    if pause:
         return VoiceCommand("pause", transcript=transcript)
-    if re.search(r"\b(resume|continue|unpause|go ahead)\b", text):
+    if resume:
         return VoiceCommand("resume", transcript=transcript)
+
     if re.search(r"\b(status|how are you|whose turn|what is happening)\b", text):
         return VoiceCommand("status", transcript=transcript)
     if re.search(r"\b(help|what can you do)\b", text):
@@ -57,6 +68,7 @@ class SpeechOutput:
         self._queue: queue.Queue[str | None] = queue.Queue()
         self._ready = threading.Event()
         self._error: Exception | None = None
+        self._closed = False
         self._thread = threading.Thread(target=self._worker, daemon=True)
         self._thread.start()
         if not self._ready.wait(timeout=10):
@@ -84,12 +96,19 @@ class SpeechOutput:
     def speak(self, text: str) -> None:
         if not text:
             return
-        if self._error is not None:
-            raise RuntimeError(f"Local speech engine failed: {self._error}") from self._error
+        if self._closed:
+            raise RuntimeError("The local speech engine is closed.")
+        if self._error is not None or not self._thread.is_alive():
+            raise RuntimeError(f"Local speech engine failed: {self._error or 'worker stopped'}")
         self._queue.put(text)
 
     def close(self) -> None:
-        self._queue.put(None)
+        if self._closed:
+            return
+        self._closed = True
+        if self._thread.is_alive():
+            self._queue.put(None)
+            self._thread.join(timeout=3)
 
 
 class VoskVoiceListener:
