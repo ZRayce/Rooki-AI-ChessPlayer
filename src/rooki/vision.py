@@ -129,6 +129,20 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, 
                 cv2.putText(preview, label, (x0 + pad_x, y0 + text_h + pad_y),
                             cv2.FONT_HERSHEY_SIMPLEX, font_scale, (255, 255, 255),
                             font_thickness, cv2.LINE_AA)
+        # Show the actual classifier output in every square. A detected outer
+        # rectangle is not proof that piece recognition or orientation is right.
+        if predictions is not None:
+            for square, prediction in predictions.items():
+                col, row = chess_square_to_screen(square, orientation)
+                x0, y0, x1, y1 = region.square_rect(col, row)
+                symbol = "·" if prediction.label == "." else prediction.label
+                color = (80, 245, 120) if prediction.accepted else (40, 70, 255)
+                scale = max(0.55, min(0.9, min(x1 - x0, y1 - y0) / 65))
+                cv2.putText(preview, symbol, (x0 + 7, y0 + int((y1-y0)*0.70)),
+                            cv2.FONT_HERSHEY_SIMPLEX, scale, color, 2, cv2.LINE_AA)
+                confidence_text = f"{prediction.confidence:.0%}"
+                cv2.putText(preview, confidence_text, (x0 + 5, y1 - 5),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.30, color, 1, cv2.LINE_AA)
     if selector.drag_start is not None and selector.drag_end is not None:
         cv2.rectangle(preview, selector.drag_start, selector.drag_end, (0, 190, 255), 2)
 
@@ -278,7 +292,9 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     mouse_controller = None
     expected_position_key = None
     expected_verify_after = 0.0
-    auto_paused = False
+    # Auto-play is deliberately gated behind the floating Start Game button.
+    game_started = not auto_play
+    auto_paused = auto_play
     watchdog = SessionWatchdog(timeout_seconds=8.0)
     last_checkpoint_key = None
     restored_checkpoint = None
@@ -317,17 +333,32 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         capture_closed.set()
 
     control = None
-    cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
-    cv2.setMouseCallback(WINDOW_NAME, selector.on_mouse)
     controls = None
     preview_visible = not hide_preview
+    preview_created = False
+
+    def open_preview() -> None:
+        nonlocal preview_created
+        if not preview_created:
+            cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
+            cv2.setMouseCallback(WINDOW_NAME, selector.on_mouse)
+            preview_created = True
+
+    def close_preview() -> None:
+        nonlocal preview_created
+        if preview_created:
+            cv2.destroyWindow(WINDOW_NAME)
+            preview_created = False
+
+    # In compact mode, do not create an invisible OpenCV window. Some OpenCV
+    # backends leave a blank, focus-stealing window behind even when VISIBLE=0.
+    if preview_visible:
+        open_preview()
     if floating_controls:
         from .floating_controls import FloatingControls
         controls = FloatingControls()
         controls.start()
         controls.set_status("Watching " + selected_title)
-    if not preview_visible:
-        cv2.setWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE, 0)
     print(f"Capturing window: {selected_title}")
     print("WGC capture is independent of preview overlap.")
     if auto_detect:
@@ -353,6 +384,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             print("Mouse control available but DISARMED. Press M to arm; press P to disarm.")
         else:
             print("Mouse control disabled. Restart with --enable-mouse to allow moves.")
+    elif bootstrap_start:
+        print("Waiting for board detection; the starting-position profile will be created and loaded automatically.")
     else:
         print("Recognition disabled. Create samples with: python -m rooki.calibrate --image data\\rooki-window-capture.png --left X --top Y --size N")
     print("Keep the browser restored (not minimized).")
@@ -365,7 +398,17 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             if controls is not None:
                 stop_requested = False
                 for command in controls.drain_commands():
-                    if command == "stop":
+                    if command == "start":
+                        if not auto_play:
+                            selector.message = "Start Game requires --auto-play; manual mode remains available"
+                        elif current_board is None or selector.region is None or board_tracker.desynchronized:
+                            selector.message = "Not ready: waiting for a confidently recognized, stable board"
+                        else:
+                            game_started = True
+                            auto_paused = False
+                            selector.mouse_armed = False
+                            selector.message = f"GAME STARTED - Rooki is playing as {play_as}"
+                    elif command == "stop":
                         selector.message = "Stopped from floating controls"
                         stop_requested = True
                         break
@@ -375,7 +418,9 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         auto_paused = True
                         selector.message = "PAUSED from floating controls"
                     elif command == "resume":
-                        if board_tracker.desynchronized or expected_position_key is not None:
+                        if not game_started:
+                            selector.message = "Click Start Game once the board is verified"
+                        elif board_tracker.desynchronized or expected_position_key is not None:
                             selector.message = "Cannot resume until board sync / move verification is resolved"
                         else:
                             auto_paused = False
@@ -389,10 +434,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         selector.message = f"Orientation set to {orientation}"
                     elif command == "toggle_preview":
                         preview_visible = not preview_visible
-                        cv2.setWindowProperty(
-                            WINDOW_NAME, cv2.WND_PROP_VISIBLE,
-                            1 if preview_visible else 0,
-                        )
+                        if preview_visible:
+                            open_preview()
+                        else:
+                            close_preview()
                 if stop_requested:
                     break
             if callback_errors:
@@ -546,7 +591,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                     last_recognition = time.monotonic()
 
                 # Autonomous screen player: decisions use only the locally recognized board.
-                if (auto_play and not auto_paused and expected_position_key is None
+                if (auto_play and game_started and not auto_paused and expected_position_key is None
                         and current_board is not None and selector.region is not None
                         and not current_board.is_game_over()):
                     try:
@@ -562,7 +607,6 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                 mouse_controller = WindowMouseController(
                                     hwnd, frame.shape[1], frame.shape[0]
                                 )
-                            import chess
                             move = mouse_controller.execute_uci(
                                 current_board, plan.uci, selector.region, orientation
                             )
@@ -599,7 +643,6 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                 mouse_controller = WindowMouseController(
                                     hwnd, frame.shape[1], frame.shape[0]
                                 )
-                            import chess
                             uci = f"{source}{destination}"
                             move = mouse_controller.execute_uci(
                                 current_board, uci, selector.region, orientation
@@ -628,7 +671,15 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                                          latest_predictions, legal_targets))
 
             if controls is not None and time.monotonic() - last_panel_update >= 0.5:
-                panel_status = position_message if current_board is not None else selector.message
+                ready_to_start = bool(
+                    auto_play and not game_started and current_board is not None
+                    and selector.region is not None and not board_tracker.desynchronized
+                )
+                controls.set_ready(ready_to_start)
+                if ready_to_start:
+                    panel_status = "Board verified • ready to start"
+                else:
+                    panel_status = position_message if current_board is not None else selector.message
                 if selector.selected_square and legal_targets:
                     panel_status = "Legal from " + selector.selected_square + ": " + ", ".join(legal_targets)
                 if auto_paused:
