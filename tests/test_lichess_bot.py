@@ -144,5 +144,58 @@ class LichessBotTests(unittest.TestCase):
         self.assertEqual(api.submitted, [("real-game-id", "e2e4")])
 
 
+    def test_run_uses_game_id_from_game_start_not_challenge_id(self):
+        class FakeEventsAPI:
+            def __init__(self):
+                self.accepted = []
+                self.declined = []
+
+            def account(self):
+                return {"id": "rooki"}
+
+            def stream_events(self):
+                return iter([
+                    {
+                        "type": "challenge",
+                        "challenge": {
+                            "id": "challenge-id",
+                            "rated": False,
+                            "variant": {"key": "standard"},
+                            "speed": "rapid",
+                            "challenger": {"id": "trusted"},
+                        },
+                    },
+                    {
+                        "type": "gameStart",
+                        "game": {
+                            "id": "actual-game-id",
+                            "rated": False,
+                            "variant": {"key": "standard"},
+                            "speed": "rapid",
+                            "opponent": {"id": "trusted"},
+                        },
+                    },
+                ])
+
+            def accept_challenge(self, challenge_id):
+                self.accepted.append(challenge_id)
+                return {"ok": True}
+
+            def decline_challenge(self, challenge_id):
+                self.declined.append(challenge_id)
+                return {"ok": True}
+
+        class RecordingAdapter(LichessBotAdapter):
+            def run_game(self, game_id, username):
+                self.started = (game_id, username)
+
+        api = FakeEventsAPI()
+        adapter = RecordingAdapter(api, allow_users={"trusted"}, on_message=lambda _message: None)
+        adapter.run()
+        self.assertEqual(api.accepted, ["challenge-id"])
+        self.assertEqual(api.declined, [])
+        self.assertEqual(adapter.started, ("actual-game-id", "rooki"))
+
+
 if __name__ == "__main__":
     unittest.main()
