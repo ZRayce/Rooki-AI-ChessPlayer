@@ -56,6 +56,20 @@ class PieceColorRecognitionTests(unittest.TestCase):
         self.assertFalse(recognizer.missing_labels)
         recognizer.validate_complete()
 
+    def test_partial_profile_never_confidently_predicts(self):
+        recognizer = PieceRecognizer([("r", self.sample(20))])
+        prediction = recognizer.predict(self.sample(20))
+        self.assertFalse(prediction.accepted)
+        self.assertEqual("?", prediction.label)
+
+    def test_ambiguous_class_match_is_rejected(self):
+        sample = self.sample(120)
+        recognizer = PieceRecognizer([("r", sample), ("n", sample.copy())])
+        prediction = recognizer.predict(sample)
+        self.assertFalse(prediction.accepted)
+        self.assertEqual("?", prediction.label)
+        self.assertEqual(0.0, prediction.margin)
+
     def test_color_cues_distinguish_light_and_dark_pieces(self):
         white = self.sample(245)
         black = self.sample(12)
