@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import chess
 
@@ -26,6 +27,31 @@ class StrategicBrainTests(unittest.TestCase):
         board = chess.Board("7k/8/8/4q3/8/8/8/K3R3 w - - 0 1")
         move = StrategicBrain(depth=2, seed=2).choose_move(board)
         self.assertEqual(move.uci(), "e1e5")
+
+    def test_search_scores_threefold_repetition_as_draw(self):
+        board = chess.Board()
+        for uci in ("g1f3", "g8f6", "f3g1", "f6g8",
+                    "g1f3", "g8f6", "f3g1", "f6g8"):
+            board.push_uci(uci)
+        self.assertTrue(board.is_repetition(3))
+        self.assertEqual(StrategicBrain(depth=2)._search(
+            board, 2, -float("inf"), float("inf"), 0
+        ), 0)
+
+    def test_quiescence_at_depth_cap_searches_check_evasions(self):
+        board = chess.Board("4k3/8/8/8/8/8/4r3/4K3 w - - 0 1")
+        self.assertTrue(board.is_check())
+        evaluated_check_states = []
+
+        def evaluate(position):
+            evaluated_check_states.append(position.is_check())
+            return 0
+
+        brain = StrategicBrain(depth=1)
+        with patch.object(StrategicBrain, "_evaluate", side_effect=evaluate):
+            brain._quiescence(board, -float("inf"), float("inf"), 0, remaining=0)
+        self.assertTrue(evaluated_check_states)
+        self.assertFalse(any(evaluated_check_states))
 
     def test_rejects_unbounded_search_depth(self):
         with self.assertRaises(ValueError):
