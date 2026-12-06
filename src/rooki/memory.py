@@ -81,10 +81,7 @@ class RookiMemory:
             games, plies = con.execute(
                 "SELECT COUNT(*),COALESCE(SUM(plies),0) FROM games").fetchone()
             lessons = con.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]
-            memories = con.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
-            moments = con.execute("SELECT COUNT(*) FROM moments").fetchone()[0]
-        return {"games": games, "plies": plies, "lessons": lessons,
-                "memories": memories, "moments": moments}
+        return {"games": games, "plies": plies, "lessons": lessons}
 
     def get_profile(self, key: str, default: float = 1.0) -> float:
         with self._connect() as con:
