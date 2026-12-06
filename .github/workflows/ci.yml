@@ -29,6 +29,6 @@ jobs:
       - name: Compile all application and test modules
         run: python -m compileall -q src tests
       - name: Import integration entry points
-        run: python -c "import rooki.vision, rooki.mouse_control, rooki.voice, rooki.lichess_bot, rooki.twitch_chat, rooki.diagnostics, rooki.logging_setup"
+        run: python -c "import rooki.vision, rooki.mouse_control, rooki.voice, rooki.lichess_bot, rooki.twitch_chat, rooki.diagnostics, rooki.logging_setup, rooki.stream_overlay"
       - name: Run tests
         run: python -m pytest -q
