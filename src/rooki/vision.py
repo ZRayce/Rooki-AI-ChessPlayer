@@ -30,6 +30,16 @@ import numpy as np
 WINDOW_NAME = "Rooki - live window vision"
 
 
+def _format_move_history(board: chess.Board, limit: int = 8) -> str:
+    """Render the most recent moves as SAN without mutating the live board."""
+    replay = board.root()
+    notation: list[str] = []
+    for move in board.move_stack:
+        notation.append(replay.san(move))
+        replay.push(move)
+    return " ".join(notation[-limit:]) if notation else "No moves yet"
+
+
 def _validate_region(x: int, y: int, width: int, height: int) -> BoardRegion:
     if width < 320 or height < 320:
         raise ValueError("Board is too small for reliable piece recognition; select a board at least 320x320 pixels.")
@@ -136,12 +146,13 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, 
             for square, prediction in predictions.items():
                 col, row = chess_square_to_screen(square, orientation)
                 x0, y0, x1, y1 = region.square_rect(col, row)
-                symbol = "·" if prediction.label == "." else prediction.label
+                nearest = prediction.alternatives[0][0] if prediction.alternatives else ""
+                symbol = ("·" if prediction.label == "." else prediction.label) if prediction.accepted else "?" + nearest
                 color = (80, 245, 120) if prediction.accepted else (40, 70, 255)
                 scale = max(0.55, min(0.9, min(x1 - x0, y1 - y0) / 65))
                 cv2.putText(preview, symbol, (x0 + 7, y0 + int((y1-y0)*0.70)),
                             cv2.FONT_HERSHEY_SIMPLEX, scale, color, 2, cv2.LINE_AA)
-                confidence_text = f"{prediction.confidence:.0%}"
+                confidence_text = f"d{prediction.distance:.2f} m{prediction.margin:.2f}"
                 cv2.putText(preview, confidence_text, (x0 + 5, y1 - 5),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.30, color, 1, cv2.LINE_AA)
     if selector.drag_start is not None and selector.drag_end is not None:
@@ -276,16 +287,30 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     voice_commands: SimpleQueue = SimpleQueue()
     voice_stop = threading.Event()
     voice_thread = None
+    voice_state = {"status": "Voice: disabled" if not voice_listen else "Starting microphone…"}
     if voice_listen:
         from .voice import VoskVoiceListener
-        listener = VoskVoiceListener(voice_model, voice_commands.put)
+        listener = VoskVoiceListener(
+            voice_model, voice_commands.put,
+            on_status=lambda value: voice_state.update(status=value),
+        )
+
+        def run_voice_listener() -> None:
+            try:
+                listener.run(voice_stop)
+            except Exception as exc:
+                voice_state["status"] = f"Voice error: {exc}"
+                print(f"ROOKI VOICE ERROR: {exc}", flush=True)
+
         voice_thread = threading.Thread(
-            target=listener.run, args=(voice_stop,), name="rooki-voice-listener", daemon=True
+            target=run_voice_listener, name="rooki-voice-listener", daemon=True
         )
         voice_thread.start()
 
     def announce(line: str) -> None:
         print("ROOKI:", line, flush=True)
+        if controls is not None:
+            controls.set_live_data(commentary=line)
         if speech is not None:
             try:
                 speech.speak(line, personality.mood)
@@ -538,13 +563,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             f"(confidence {detection.confidence:.0%})."
                         )
                 if bootstrap_start and recognizer is None and selector.region is not None:
-                    screen_crops = list(crop_squares(frame, selector.region))
-                    mapped_crops = []
-                    for index, (_key, crop) in enumerate(screen_crops):
-                        row, col = divmod(index, 8)
-                        mapped_crops.append((
-                            screen_square_to_chess(col, row, orientation), crop
-                        ))
+                    mapped_crops = list(crop_squares(frame, selector.region, orientation))
                     try:
                         recognizer = create_start_position_profile(
                             mapped_crops, Path("data/piece_samples_autostart.json")
@@ -564,15 +583,22 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         print(selector.message)
                 if recognizer is not None and selector.region is not None and time.monotonic() - last_recognition >= 0.5:
                     try:
-                        crops = list(crop_squares(frame, selector.region))
-                        mapped = []
-                        for index, (_key, crop) in enumerate(crops):
-                            row, col = divmod(index, 8)
-                            mapped.append((screen_square_to_chess(col, row, orientation), crop))
+                        mapped = list(crop_squares(frame, selector.region, orientation))
                         latest_predictions = recognize_board(mapped, recognizer)
                         uncertain = [sq for sq, pred in latest_predictions.items() if not pred.accepted]
                         if uncertain:
-                            raise ValueError("Uncertain squares: " + ", ".join(uncertain[:12]))
+                            details = []
+                            for square in uncertain[:8]:
+                                prediction = latest_predictions[square]
+                                nearest = ", ".join(
+                                    f"{label}:{distance:.2f}"
+                                    for label, distance in prediction.alternatives[:2]
+                                )
+                                details.append(f"{square} [{nearest or 'no class match'}]")
+                            raise ValueError(
+                                "Low-confidence squares (best/runner-up distance): "
+                                + "; ".join(details)
+                            )
                         symbols = {sq: pred.label for sq, pred in latest_predictions.items()}
                         board = board_from_recognition(symbols, turn=turn)
                         previous_trusted = board_tracker.board
@@ -584,7 +610,13 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             last_move = stable_board.peek()
                             bot_color = color_for_seat(play_as, orientation)
                             if previous_trusted.turn != bot_color:
-                                announce(personality.opponent_move(previous_trusted.san(last_move)))
+                                detected_san = previous_trusted.san(last_move)
+                                if controls is not None:
+                                    controls.set_live_data(
+                                        detected=detected_san,
+                                        history=_format_move_history(stable_board),
+                                    )
+                                announce(personality.opponent_move(detected_san))
                         current_board = stable_board
                         if stable_board is None:
                             selector.mouse_armed = False
@@ -633,6 +665,11 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                         selector.message = f"Checkpoint save failed: {exc}"
                             legal_targets = legal_destinations(stable_board, selector.selected_square) if selector.selected_square else []
                             selector.legal_targets = legal_targets
+                            if controls is not None:
+                                side_to_move = "White" if stable_board.turn == chess.WHITE else "Black"
+                                controls.set_live_data(
+                                    board=f"Verified • {side_to_move} to move • 64/64 squares accepted"
+                                )
                             if expected_position_key is not None and time.monotonic() >= expected_verify_after:
                                 if position_key(stable_board) == expected_position_key:
                                     position_message = "MOVE VERIFIED - stable board matches expected position"
@@ -679,6 +716,11 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             announce(personality.own_move(current_board, move))
                             expected = current_board.copy()
                             expected.push(move)
+                            if controls is not None:
+                                controls.set_live_data(
+                                    rooki=plan.san,
+                                    history=_format_move_history(expected),
+                                )
                             expected_position_key = position_key(expected)
                             expected_verify_after = time.monotonic() + 1.25
                             current_board = None
@@ -750,6 +792,14 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 if auto_paused:
                     panel_status = "Paused • " + panel_status
                 controls.set_status(panel_status)
+                board_display = position_message
+                if current_board is not None:
+                    side_to_move = "White" if current_board.turn == chess.WHITE else "Black"
+                    board_display = f"Verified • {side_to_move} to move • 64/64 squares accepted"
+                controls.set_live_data(
+                    board=board_display,
+                    voice=voice_state["status"],
+                )
                 last_panel_update = time.monotonic()
 
             key = cv2.waitKey(delay_ms if preview_visible else 1) & 0xFF

@@ -161,10 +161,12 @@ class VoskVoiceListener:
     """Listen locally for 'Hey Rooki' or a one-shot F2 push-to-talk request."""
 
     def __init__(self, model_path: Path, on_command: Callable[[VoiceCommand], None],
-                 sample_rate: int = 16000) -> None:
+                 sample_rate: int = 16000,
+                 on_status: Callable[[str], None] | None = None) -> None:
         self.model_path = Path(model_path)
         self.on_command = on_command
         self.sample_rate = sample_rate
+        self.on_status = on_status or (lambda _status: None)
 
     def run(self, stop_event: threading.Event) -> None:
         if not self.model_path.is_dir():
@@ -179,6 +181,7 @@ class VoskVoiceListener:
         except ImportError as exc:
             raise RuntimeError('Install voice support with: pip install -e ".[voice]"') from exc
 
+        self.on_status("Loading offline speech model…")
         SetLogLevel(-1)
         model = Model(str(self.model_path))
         recognizer = KaldiRecognizer(model, self.sample_rate)
@@ -198,7 +201,9 @@ class VoskVoiceListener:
                 samplerate=self.sample_rate, blocksize=8000, dtype="int16",
                 channels=1, callback=audio_callback,
             ):
-                print('Rooki voice ready. Say "Hey Rooki" or tap F2, then speak.')
+                message = 'Rooki voice ready. Say "Hey Rooki" or tap F2, then speak.'
+                print(message, flush=True)
+                self.on_status("Listening • say Hey Rooki or press F2")
                 while not stop_event.is_set():
                     try:
                         audio = audio_queue.get(timeout=0.25)
@@ -232,3 +237,4 @@ class VoskVoiceListener:
                         self.on_command(command)
         finally:
             keyboard.remove_hotkey(hotkey)
+            self.on_status("Microphone stopped")

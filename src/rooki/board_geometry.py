@@ -69,12 +69,14 @@ def chess_square_to_screen(square: str, orientation: str = "white-bottom") -> tu
     raise ValueError("orientation must be 'white-bottom' or 'black-bottom'")
 
 
-def crop_squares(frame: np.ndarray, region: BoardRegion) -> Iterator[tuple[str, np.ndarray]]:
-    """Yield all 64 square crops in screen reading order (top-left to bottom-right)."""
+def crop_squares(
+    frame: np.ndarray, region: BoardRegion, orientation: str = "white-bottom"
+) -> Iterator[tuple[str, np.ndarray]]:
+    """Yield (algebraic square, crop) pairs in screen reading order."""
     height, width = frame.shape[:2]
     if region.left < 0 or region.top < 0 or region.left + region.width > width or region.top + region.height > height:
         raise ValueError("Board region extends outside the captured frame.")
     for row in range(8):
         for col in range(8):
             x0, y0, x1, y1 = region.square_rect(col, row)
-            yield f"{chr(97 + col)}:{row}", frame[y0:y1, x0:x1].copy()
+            yield screen_square_to_chess(col, row, orientation), frame[y0:y1, x0:x1].copy()

@@ -24,6 +24,9 @@ class Prediction:
     confidence: float
     distance: float
     accepted: bool
+    margin: float = 0.0
+    runner_up_distance: float = float("inf")
+    alternatives: tuple[tuple[str, float], ...] = ()
 
 
 def _descriptor(image: np.ndarray) -> np.ndarray:
@@ -45,11 +48,14 @@ def _descriptor(image: np.ndarray) -> np.ndarray:
     if shape_norm > 1e-8:
         shape_vector /= shape_norm
 
-    # Grayscale HOG alone can confuse visually similar light/dark pieces.
-    # Add a compact HSV histogram so the active theme's piece contrast and
-    # color survive recognition; this is recomputed from each calibration set.
+    # The outer part of a square is mostly board background. Including it in
+    # the colour histogram makes a dark-square empty cell look more like any
+    # dark piece sample collected on a dark square. Measure colour only in the
+    # central 50% where the piece silhouette is most likely to be present.
     if crop.ndim == 3:
-        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        ch, cw = crop.shape[:2]
+        color_crop = crop[int(ch * .25):int(ch * .75), int(cw * .25):int(cw * .75)]
+        hsv = cv2.cvtColor(color_crop, cv2.COLOR_BGR2HSV)
         color_features = []
         for channel, bins, upper in ((0, 8, 180), (1, 8, 256), (2, 8, 256)):
             hist = cv2.calcHist([hsv], [channel], None, [bins], [0, upper]).reshape(-1)
@@ -69,7 +75,7 @@ class PieceRecognizer:
     """Nearest-neighbour HOG recognizer backed by labelled theme samples."""
 
     def __init__(self, samples: Iterable[tuple[str, np.ndarray]],
-                 max_distance: float = 0.72, min_margin: float = 0.025) -> None:
+                 max_distance: float = 0.62, min_margin: float = 0.055) -> None:
         self.samples: list[tuple[str, np.ndarray]] = []
         for label, image in samples:
             if label not in PIECE_LABELS:
@@ -137,22 +143,34 @@ class PieceRecognizer:
 
     def predict(self, square_image: np.ndarray) -> Prediction:
         query = _descriptor(square_image)
-        # Compare against each labelled example; aggregate the three closest
-        # examples per class to reduce sensitivity to one odd screenshot.
+        # Compare against each labelled example and score each symbol using
+        # only its closest examples. A single odd sample should not dominate,
+        # but averaging many poor examples can hide a genuinely bad match.
         by_label: dict[str, list[float]] = {}
         for label, vector in self.samples:
             distance = float(np.linalg.norm(query - vector))
             by_label.setdefault(label, []).append(distance)
         ranked = sorted(
-            ((float(np.mean(sorted(ds)[:3])), label) for label, ds in by_label.items()),
-            key=lambda item: item[0],
+            (float(np.mean(sorted(ds)[:min(3, len(ds))])), label)
+            for label, ds in by_label.items()
         )
         best_distance, best_label = ranked[0]
         second_distance = ranked[1][0] if len(ranked) > 1 else float("inf")
         margin = second_distance - best_distance
         confidence = float(np.clip(1.0 - best_distance, 0.0, 1.0))
-        accepted = best_distance <= self.max_distance and margin >= self.min_margin
-        return Prediction(best_label if accepted else "?", confidence, best_distance, accepted)
+        # A complete profile should have multiple competing classes. Never
+        # silently accept a prediction from a one-label/partial profile.
+        accepted = (
+            len(ranked) >= 2
+            and best_distance <= self.max_distance
+            and margin >= self.min_margin
+        )
+        alternatives = tuple((label, distance) for distance, label in ranked[:3])
+        return Prediction(
+            best_label if accepted else "?", confidence, best_distance, accepted,
+            margin=margin, runner_up_distance=second_distance,
+            alternatives=alternatives,
+        )
 
 
 def recognize_board(square_crops: Iterable[tuple[str, np.ndarray]],
