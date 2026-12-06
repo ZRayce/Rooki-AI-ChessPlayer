@@ -13,6 +13,7 @@ import threading
 import time
 
 from .board_geometry import BoardRegion, screen_square_to_chess, chess_square_to_screen, crop_squares
+from .board_detection import detect_board_region
 from .piece_recognition import PieceRecognizer, recognize_board
 from .legal_moves import board_from_recognition, legal_destinations
 from .board_tracking import StableBoardTracker
@@ -213,7 +214,8 @@ def _choose_window(window_title: str | None) -> tuple[int, str]:
 def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                      window_title: str | None = None, samples_path: Path | None = None,
                      turn: str = "white", enable_mouse: bool = False,
-                     auto_play: bool = False, play_as: str = "top") -> None:
+                     auto_play: bool = False, play_as: str = "top",
+                     auto_detect: bool = True) -> None:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
@@ -246,6 +248,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     latest_predictions = None
     legal_targets: list[str] = []
     last_recognition = 0.0
+    last_board_detection = 0.0
     position_message = "Recognition off - calibrate a piece set first"
     current_board = None
     board_tracker = StableBoardTracker(required_frames=2)
@@ -284,7 +287,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     cv2.setMouseCallback(WINDOW_NAME, selector.on_mouse)
     print(f"Capturing window: {selected_title}")
     print("WGC capture is independent of preview overlap.")
-    print("ON SCREEN: drag around the full 8x8 board; press O if the labels face the wrong way.")
+    if auto_detect:
+        print("AUTO-DETECT: Rooki will look for a large square chessboard; drag manually if needed.")
+    else:
+        print("ON SCREEN: drag around the full 8x8 board to select it manually.")
     print("WHITE bottom = a1 bottom-left. BLACK bottom = h1 bottom-left.")
     print("O = flip | T = toggle side-to-move and re-sync | R = clear | S = screenshot | Q/ESC = quit.")
     if recognizer:
@@ -324,6 +330,22 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             (230, 230, 230), 2, cv2.LINE_AA)
                 cv2.imshow(WINDOW_NAME, waiting)
             else:
+                if (auto_detect and selector.region is None
+                        and time.monotonic() - last_board_detection >= 1.0):
+                    detection = detect_board_region(frame)
+                    last_board_detection = time.monotonic()
+                    if detection is not None:
+                        selector.region = detection.region
+                        selector.message = (
+                            f"Board auto-detected ({detection.confidence:.0%} confidence); "
+                            "drag to adjust if needed"
+                        )
+                        print(
+                            f"Board auto-detected at {detection.region.left},"
+                            f"{detection.region.top} size "
+                            f"{detection.region.width}x{detection.region.height} "
+                            f"(confidence {detection.confidence:.0%})."
+                        )
                 if recognizer is not None and selector.region is not None and time.monotonic() - last_recognition >= 0.5:
                     try:
                         crops = list(crop_squares(frame, selector.region))
@@ -552,11 +574,14 @@ def main() -> None:
                         help="Enable guarded manual mouse moves (still disarmed until M is pressed).")
     parser.add_argument("--auto-play", action="store_true",
                         help="Automatically play the assigned side on a stable, calibrated practice board.")
+    parser.add_argument("--no-auto-detect", action="store_true",
+                        help="Disable automatic board localization and select the board manually.")
     parser.add_argument("--play-as", choices=("top", "bottom", "white", "black"), default="top",
                         help="Rooki's seat/color; top is the default because the human is usually bottom.")
     args = parser.parse_args()
     run_live_preview(args.fps, args.screenshot, args.window_title, args.samples,
-                     args.turn, args.enable_mouse, args.auto_play, args.play_as)
+                     args.turn, args.enable_mouse, args.auto_play, args.play_as,
+                     not args.no_auto_detect)
 
 
 if __name__ == "__main__":
