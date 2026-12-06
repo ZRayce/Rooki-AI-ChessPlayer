@@ -30,13 +30,13 @@ def main() -> None:
     if frame is None:
         raise SystemExit(f"Could not read image: {args.image}")
     if (
-        args.size < 160
+        args.size < 320
         or args.left < 0
         or args.top < 0
         or args.left + args.size > frame.shape[1]
         or args.top + args.size > frame.shape[0]
     ):
-        raise SystemExit("Board rectangle is outside the image or too small.")
+        raise SystemExit("Board rectangle is outside the image or smaller than 320 pixels. ")
 
     samples = []
     if args.output.exists():
