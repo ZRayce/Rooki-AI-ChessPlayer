@@ -18,6 +18,11 @@ class RookiMemory:
                 created_at TEXT NOT NULL, lesson TEXT NOT NULL,
                 source_game_id INTEGER,
                 FOREIGN KEY(source_game_id) REFERENCES games(id))""")
+            con.execute("""CREATE TABLE IF NOT EXISTS profile (
+                key TEXT PRIMARY KEY, value REAL NOT NULL)""")
+            con.execute(
+                "INSERT OR IGNORE INTO profile (key, value) VALUES ('risk_tolerance', 1.0)"
+            )
 
     def _connect(self):
         return sqlite3.connect(self.path)
@@ -43,3 +48,20 @@ class RookiMemory:
                 "SELECT COUNT(*),COALESCE(SUM(plies),0) FROM games").fetchone()
             lessons = con.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]
         return {"games": games, "plies": plies, "lessons": lessons}
+
+    def get_profile(self, key: str, default: float = 1.0) -> float:
+        with self._connect() as con:
+            row = con.execute("SELECT value FROM profile WHERE key=?", (key,)).fetchone()
+        return float(row[0]) if row else float(default)
+
+    def adjust_profile(self, key: str, delta: float, minimum: float = 0.5,
+                       maximum: float = 1.5, default: float = 1.0) -> float:
+        current = self.get_profile(key, default)
+        updated = max(minimum, min(maximum, current + delta))
+        with self._connect() as con:
+            con.execute(
+                "INSERT INTO profile (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, updated),
+            )
+        return updated
