@@ -220,7 +220,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                      window_title: str | None = None, samples_path: Path | list[Path] | None = None,
                      turn: str = "white", enable_mouse: bool = False,
                      auto_play: bool = False, play_as: str = "top",
-                     auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json")) -> bool:
+                     auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json"),
+                     floating_controls: bool = False, hide_preview: bool = False) -> bool:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
@@ -230,6 +231,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         raise ValueError("play_as must be top, bottom, white, or black.")
     if auto_play:
         enable_mouse = True
+    if hide_preview and not floating_controls:
+        raise ValueError("--hide-preview requires --floating-controls.")
 
     try:
         from windows_capture import WindowsCapture
@@ -306,6 +309,15 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     control = None
     cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
     cv2.setMouseCallback(WINDOW_NAME, selector.on_mouse)
+    controls = None
+    preview_visible = not hide_preview
+    if floating_controls:
+        from .floating_controls import FloatingControls
+        controls = FloatingControls()
+        controls.start()
+        controls.set_status("Watching " + selected_title)
+    if not preview_visible:
+        cv2.setWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE, 0)
     print(f"Capturing window: {selected_title}")
     print("WGC capture is independent of preview overlap.")
     if auto_detect:
@@ -339,6 +351,32 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         control = capture.start_free_threaded()
         delay_ms = max(1, round(1000 / fps))
         while True:
+            if controls is not None:
+                stop_requested = False
+                for command in controls.drain_commands():
+                    if command == "stop":
+                        selector.message = "Stopped from floating controls"
+                        stop_requested = True
+                        break
+                    if command == "pause":
+                        selector.mouse_armed = False
+                        selector.requested_move = None
+                        auto_paused = True
+                        selector.message = "PAUSED from floating controls"
+                    elif command == "resume":
+                        if board_tracker.desynchronized or expected_position_key is not None:
+                            selector.message = "Cannot resume until board sync / move verification is resolved"
+                        else:
+                            auto_paused = False
+                            selector.message = "RESUMED from floating controls"
+                    elif command == "toggle_preview":
+                        preview_visible = not preview_visible
+                        cv2.setWindowProperty(
+                            WINDOW_NAME, cv2.WND_PROP_VISIBLE,
+                            1 if preview_visible else 0,
+                        )
+                if stop_requested:
+                    break
             if callback_errors:
                 raise RuntimeError(f"Window capture callback failed: {callback_errors[0]}")
             with frame_lock:
@@ -360,7 +398,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 cv2.putText(waiting, "Waiting for browser window frames...",
                             (30, 235), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
                             (230, 230, 230), 2, cv2.LINE_AA)
-                cv2.imshow(WINDOW_NAME, waiting)
+                if preview_visible:
+                    cv2.imshow(WINDOW_NAME, waiting)
             else:
                 if (auto_detect and selector.region is None
                         and time.monotonic() - last_board_detection >= 1.0):
@@ -541,10 +580,11 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 if latest_predictions is not None:
                     cv2.putText(frame, position_message, (14, 153), cv2.FONT_HERSHEY_SIMPLEX,
                                 0.48, (100, 255, 150), 1, cv2.LINE_AA)
-                cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation,
-                                                     latest_predictions, legal_targets))
+                if preview_visible:
+                    cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation,
+                                                         latest_predictions, legal_targets))
 
-            key = cv2.waitKey(delay_ms) & 0xFF
+            key = cv2.waitKey(delay_ms if preview_visible else 1) & 0xFF
             if key in (ord("q"), 27):
                 break
             if key == ord("o"):
@@ -605,6 +645,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         if control is not None:
             control.stop()
             control.wait()
+        if controls is not None:
+            controls.stop()
         cv2.destroyAllWindows()
 
     closed_by_capture = capture_closed.is_set()
@@ -641,6 +683,10 @@ def main() -> None:
                         help="Reconnect capture after the selected window closes or capture errors occur.")
     parser.add_argument("--no-auto-detect", action="store_true",
                         help="Disable automatic board localization and select the board manually.")
+    parser.add_argument("--floating-controls", action="store_true",
+                        help="Show a compact always-on-top Rooki control panel.")
+    parser.add_argument("--hide-preview", action="store_true",
+                        help="Start with the large preview hidden (requires --floating-controls).")
     parser.add_argument("--play-as", choices=("top", "bottom", "white", "black"), default="top",
                         help="Rooki's seat/color; top is the default because the human is usually bottom.")
     args = parser.parse_args()
@@ -653,6 +699,7 @@ def main() -> None:
             args.turn, args.enable_mouse, args.auto_play, args.play_as,
             not args.no_auto_detect,
             None if args.no_checkpoint else args.checkpoint,
+            args.floating_controls, args.hide_preview,
         )
 
     if not args.reconnect:
