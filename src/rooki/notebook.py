@@ -30,9 +30,10 @@ def main() -> None:
     if args.command == "stats":
         print(memory.stats())
     elif args.command == "list":
-        for item in memory.recall(args.query, category=args.category, limit=args.limit):
+        items = memory.recall(args.query, category=args.category, limit=args.limit)
+        for item in items:
             print(f"#{item['id']} [{item['category']}] ({item['importance']:.2f}) {item['content']}")
-        if not memory.recall(args.query, category=args.category, limit=args.limit):
+        if not items:
             print("No matching memories.")
     elif args.command == "remember":
         memory_id = memory.remember(args.content, category=args.category,
@@ -41,9 +42,10 @@ def main() -> None:
     elif args.command == "forget":
         print("Memory deleted." if memory.forget(args.memory_id) else "Memory ID not found.")
     elif args.command == "moments":
-        for item in memory.recent_moments():
+        items = memory.recent_moments()
+        for item in items:
             print(f"{item['created_at']} [{item['kind']}] {item['detail']}")
-        if not memory.recent_moments():
+        if not items:
             print("No recorded moments yet.")
 
 
