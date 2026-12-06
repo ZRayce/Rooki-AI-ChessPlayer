@@ -16,7 +16,7 @@ import chess
 
 from .board_geometry import BoardRegion, screen_square_to_chess, chess_square_to_screen, crop_squares
 from .board_detection import detect_board_region
-from .piece_recognition import PieceRecognizer, recognize_board
+from .piece_recognition import PieceRecognizer, recognize_board, create_start_position_profile
 from .legal_moves import board_from_recognition, legal_destinations
 from .board_tracking import StableBoardTracker
 from .screen_player import color_for_seat, plan_screen_move
@@ -221,7 +221,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                      turn: str = "white", enable_mouse: bool = False,
                      auto_play: bool = False, play_as: str = "top",
                      auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json"),
-                     floating_controls: bool = False, hide_preview: bool = False) -> bool:
+                     floating_controls: bool = False, hide_preview: bool = False,
+                     orientation: str = "white-bottom", bootstrap_start: bool = False) -> bool:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
@@ -233,6 +234,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         enable_mouse = True
     if hide_preview and not floating_controls:
         raise ValueError("--hide-preview requires --floating-controls.")
+    if orientation not in {"white-bottom", "black-bottom"}:
+        raise ValueError("orientation must be white-bottom or black-bottom.")
+    if bootstrap_start and not auto_detect:
+        raise ValueError("--bootstrap-start requires automatic board detection.")
 
     try:
         from windows_capture import WindowsCapture
@@ -243,15 +248,16 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
 
     hwnd, selected_title = _choose_window(window_title)
     selector = BoardSelector()
-    orientation = "white-bottom"
     selector.orientation = orientation
     if isinstance(samples_path, list):
         recognizer = PieceRecognizer.load_many(
             path for path in samples_path if path.exists()
         ) if any(path.exists() for path in samples_path) else None
     else:
-        recognizer = PieceRecognizer.load(samples_path) if samples_path and samples_path.exists() else None
-    if auto_play and recognizer is None:
+        default_profile = Path("data/piece_samples_autostart.json")
+        profile_path = samples_path if samples_path is not None else default_profile
+        recognizer = PieceRecognizer.load(profile_path) if profile_path and profile_path.exists() else None
+    if auto_play and recognizer is None and not bootstrap_start:
         raise RuntimeError("Auto-play needs calibrated piece samples. Capture a board with S, run rooki.calibrate, then pass --samples data/piece_samples.json.")
     if auto_play and recognizer is not None:
         try:
@@ -418,6 +424,31 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             f"{detection.region.width}x{detection.region.height} "
                             f"(confidence {detection.confidence:.0%})."
                         )
+                if bootstrap_start and recognizer is None and selector.region is not None:
+                    screen_crops = list(crop_squares(frame, selector.region))
+                    mapped_crops = []
+                    for index, (_key, crop) in enumerate(screen_crops):
+                        row, col = divmod(index, 8)
+                        mapped_crops.append((
+                            screen_square_to_chess(col, row, orientation), crop
+                        ))
+                    try:
+                        recognizer = create_start_position_profile(
+                            mapped_crops, Path("data/piece_samples_autostart.json")
+                        )
+                        recognizer.validate_complete()
+                        selector.message = (
+                            "Theme bootstrapped from the standard starting position; "
+                            "checking recognition confidence"
+                        )
+                        print(
+                            "Created data/piece_samples_autostart.json from the visible "
+                            "standard starting position. Keep this board theme for future sessions."
+                        )
+                    except (OSError, ValueError) as exc:
+                        bootstrap_start = False
+                        selector.message = f"Auto-bootstrap failed safely: {exc}"
+                        print(selector.message)
                 if recognizer is not None and selector.region is not None and time.monotonic() - last_recognition >= 0.5:
                     try:
                         crops = list(crop_squares(frame, selector.region))
@@ -695,6 +726,10 @@ def main() -> None:
                         help="Show a compact always-on-top Rooki control panel.")
     parser.add_argument("--hide-preview", action="store_true",
                         help="Start with the large preview hidden (requires --floating-controls).")
+    parser.add_argument("--orientation", choices=("white-bottom", "black-bottom"),
+                        default="white-bottom", help="Orientation of the visible board.")
+    parser.add_argument("--bootstrap-start", action="store_true",
+                        help="Create a theme profile automatically ONLY when the board is at the standard initial position.")
     parser.add_argument("--play-as", choices=("top", "bottom", "white", "black"), default="top",
                         help="Rooki's seat/color; top is the default because the human is usually bottom.")
     args = parser.parse_args()
@@ -708,6 +743,7 @@ def main() -> None:
             not args.no_auto_detect,
             None if args.no_checkpoint else args.checkpoint,
             args.floating_controls, args.hide_preview,
+            args.orientation, args.bootstrap_start,
         )
 
     if not args.reconnect:
