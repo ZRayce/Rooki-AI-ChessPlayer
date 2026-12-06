@@ -84,6 +84,19 @@ class StableBoardTrackerTests(unittest.TestCase):
         self.assertTrue(tracker.stable)
         self.assertEqual(tracker.board.board_fen(), start.board_fen())
 
+    def test_restore_preserves_checkpoint_history(self):
+        tracker = StableBoardTracker(required_frames=2)
+        checkpoint = chess.Board()
+        checkpoint.push_uci("e2e4")
+        tracker.restore(checkpoint)
+        observed = chess.Board(checkpoint.board_fen())
+        observed.turn = chess.WHITE
+        self.assertIsNone(tracker.observe(observed))
+        stable = tracker.observe(observed)
+        self.assertIsNotNone(stable)
+        self.assertEqual(stable.turn, chess.BLACK)
+        self.assertEqual(stable.fen(), checkpoint.fen())
+
     def test_reset_clears_previous_observation(self):
         tracker = StableBoardTracker()
         board = chess.Board()
