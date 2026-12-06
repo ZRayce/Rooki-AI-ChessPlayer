@@ -577,7 +577,6 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                 mouse_controller = WindowMouseController(
                                     hwnd, frame.shape[1], frame.shape[0]
                                 )
-                            import chess
                             move = mouse_controller.execute_uci(
                                 current_board, plan.uci, selector.region, orientation
                             )
@@ -614,7 +613,6 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                 mouse_controller = WindowMouseController(
                                     hwnd, frame.shape[1], frame.shape[0]
                                 )
-                            import chess
                             uci = f"{source}{destination}"
                             move = mouse_controller.execute_uci(
                                 current_board, uci, selector.region, orientation
