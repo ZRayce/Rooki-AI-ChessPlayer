@@ -16,6 +16,15 @@ class MouseControlTests(unittest.TestCase):
             controller.execute_uci(board, "e2e5", None)
         gui.moveTo.assert_not_called()
 
+    def test_legal_move_is_dragged_between_square_centers(self):
+        controller = object.__new__(WindowMouseController)
+        controller.square_center = Mock(side_effect=[(10, 20), (30, 40)])
+        controller.drag = Mock()
+        board = chess.Board()
+        move = controller.execute_uci(board, "e2e4", object(), "white-bottom")
+        self.assertEqual(move.uci(), "e2e4")
+        controller.drag.assert_called_once_with((10, 20), (30, 40))
+
     def test_rejects_invalid_uci(self):
         controller = object.__new__(WindowMouseController)
         with self.assertRaises(ValueError):
