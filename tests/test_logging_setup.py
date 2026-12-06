@@ -20,18 +20,20 @@ class LoggingTests(unittest.TestCase):
 
     def test_configure_logging_is_idempotent(self):
         logger = logging.getLogger("rooki")
-        try:
-            with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp:
+            try:
                 configured = configure_logging(temp)
                 count = len(configured.handlers)
                 self.assertIs(configure_logging(temp), logger)
                 self.assertEqual(len(configured.handlers), count)
                 self.assertTrue((Path(temp) / "rooki.log").parent.is_dir())
-        finally:
-            for handler in list(logger.handlers):
-                if getattr(handler, "_rooki_handler", False):
-                    logger.removeHandler(handler)
-                    handler.close()
+            finally:
+                # Windows locks an open log file, so close handlers before
+                # TemporaryDirectory attempts to remove its contents.
+                for handler in list(logger.handlers):
+                    if getattr(handler, "_rooki_handler", False):
+                        logger.removeHandler(handler)
+                        handler.close()
 
 
 if __name__ == "__main__":
