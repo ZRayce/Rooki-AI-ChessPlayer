@@ -1,4 +1,4 @@
-# Rooki.exe — v1.2 screen-first autonomous chess streamer
+# Rooki.exe — v1.2.1 screen-first autonomous chess streamer
 
 > Every move is a lesson. Every loss is a level up.
 
