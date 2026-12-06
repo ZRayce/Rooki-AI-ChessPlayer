@@ -278,7 +278,9 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     mouse_controller = None
     expected_position_key = None
     expected_verify_after = 0.0
-    auto_paused = False
+    # Auto-play is deliberately gated behind the floating Start Game button.
+    game_started = not auto_play
+    auto_paused = auto_play
     watchdog = SessionWatchdog(timeout_seconds=8.0)
     last_checkpoint_key = None
     restored_checkpoint = None
@@ -368,6 +370,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             print("Mouse control available but DISARMED. Press M to arm; press P to disarm.")
         else:
             print("Mouse control disabled. Restart with --enable-mouse to allow moves.")
+    elif bootstrap_start:
+        print("Waiting for board detection; the starting-position profile will be created and loaded automatically.")
     else:
         print("Recognition disabled. Create samples with: python -m rooki.calibrate --image data\\rooki-window-capture.png --left X --top Y --size N")
     print("Keep the browser restored (not minimized).")
@@ -380,7 +384,17 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             if controls is not None:
                 stop_requested = False
                 for command in controls.drain_commands():
-                    if command == "stop":
+                    if command == "start":
+                        if not auto_play:
+                            selector.message = "Start Game requires --auto-play; manual mode remains available"
+                        elif current_board is None or selector.region is None or board_tracker.desynchronized:
+                            selector.message = "Not ready: waiting for a confidently recognized, stable board"
+                        else:
+                            game_started = True
+                            auto_paused = False
+                            selector.mouse_armed = False
+                            selector.message = f"GAME STARTED - Rooki is playing as {play_as}"
+                    elif command == "stop":
                         selector.message = "Stopped from floating controls"
                         stop_requested = True
                         break
@@ -390,7 +404,9 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         auto_paused = True
                         selector.message = "PAUSED from floating controls"
                     elif command == "resume":
-                        if board_tracker.desynchronized or expected_position_key is not None:
+                        if not game_started:
+                            selector.message = "Click Start Game once the board is verified"
+                        elif board_tracker.desynchronized or expected_position_key is not None:
                             selector.message = "Cannot resume until board sync / move verification is resolved"
                         else:
                             auto_paused = False
@@ -561,7 +577,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                     last_recognition = time.monotonic()
 
                 # Autonomous screen player: decisions use only the locally recognized board.
-                if (auto_play and not auto_paused and expected_position_key is None
+                if (auto_play and game_started and not auto_paused and expected_position_key is None
                         and current_board is not None and selector.region is not None
                         and not current_board.is_game_over()):
                     try:
@@ -641,7 +657,15 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                                          latest_predictions, legal_targets))
 
             if controls is not None and time.monotonic() - last_panel_update >= 0.5:
-                panel_status = position_message if current_board is not None else selector.message
+                ready_to_start = bool(
+                    auto_play and not game_started and current_board is not None
+                    and selector.region is not None and not board_tracker.desynchronized
+                )
+                controls.set_ready(ready_to_start)
+                if ready_to_start:
+                    panel_status = "Board verified • ready to start"
+                else:
+                    panel_status = position_message if current_board is not None else selector.message
                 if selector.selected_square and legal_targets:
                     panel_status = "Legal from " + selector.selected_square + ": " + ", ".join(legal_targets)
                 if auto_paused:
