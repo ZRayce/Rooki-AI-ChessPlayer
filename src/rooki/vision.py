@@ -6,40 +6,15 @@ This module does not recognize pieces or control the mouse.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 from pathlib import Path
+
+from .board_geometry import BoardRegion, screen_square_to_chess
 
 import cv2
 import mss
 import numpy as np
 
 WINDOW_NAME = "Rooki - live screen vision"
-
-
-@dataclass(frozen=True)
-class BoardRegion:
-    """Board rectangle in pixels relative to the captured monitor image."""
-    left: int
-    top: int
-    width: int
-    height: int
-
-    @property
-    def right(self) -> int:
-        return self.left + self.width
-
-    @property
-    def bottom(self) -> int:
-        return self.top + self.height
-
-    def square_center(self, file_index: int, rank_index: int) -> tuple[int, int]:
-        """Return a square center; indices start at the image's top-left."""
-        if not 0 <= file_index < 8 or not 0 <= rank_index < 8:
-            raise ValueError("Board indices must be between 0 and 7.")
-        return (
-            self.left + round((file_index + 0.5) * self.width / 8),
-            self.top + round((rank_index + 0.5) * self.height / 8),
-        )
 
 
 def _validate_region(x: int, y: int, width: int, height: int) -> BoardRegion:
@@ -78,7 +53,7 @@ class BoardSelector:
             self.drag_start = None
 
 
-def _draw_overlay(frame: np.ndarray, selector: BoardSelector) -> np.ndarray:
+def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str) -> np.ndarray:
     preview = frame.copy()
     region = selector.region
     if region is not None:
@@ -89,13 +64,19 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector) -> np.ndarray:
             y = region.top + round(i * region.height / 8)
             cv2.line(preview, (x, region.top), (x, region.bottom), (0, 220, 80), 1)
             cv2.line(preview, (region.left, y), (region.right, y), (0, 220, 80), 1)
+        for row in range(8):
+            for col in range(8):
+                label = screen_square_to_chess(col, row, orientation)
+                x0, y0, x1, y1 = region.square_rect(col, row)
+                cv2.putText(preview, label, (x0 + 3, y0 + 15),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.32, (0, 220, 80), 1, cv2.LINE_AA)
     if selector.drag_start is not None and selector.drag_end is not None:
         cv2.rectangle(preview, selector.drag_start, selector.drag_end, (0, 190, 255), 2)
 
     cv2.rectangle(preview, (0, 0), (preview.shape[1], 54), (25, 25, 25), -1)
     cv2.putText(preview, selector.message[:110], (12, 22),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.55, (245, 245, 245), 1, cv2.LINE_AA)
-    cv2.putText(preview, "Q: quit   R: reset selection   S: save screenshot", (12, 44),
+    cv2.putText(preview, f"O: flip orientation ({orientation})   Q: quit   R: reset   S: save", (12, 44),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.48, (190, 220, 190), 1, cv2.LINE_AA)
     return preview
 
@@ -106,6 +87,7 @@ def run_live_preview(monitor: int = 1, fps: int = 12,
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
     selector = BoardSelector()
+    orientation = "white-bottom"
     delay_ms = max(1, round(1000 / fps))
     screenshot_path = screenshot or Path("data") / "rooki-screen-capture.png"
 
@@ -124,11 +106,14 @@ def run_live_preview(monitor: int = 1, fps: int = 12,
             while True:
                 raw = np.asarray(session.grab(monitor_area))
                 frame = cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
-                cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector))
+                cv2.imshow(WINDOW_NAME, _draw_overlay(frame, selector, orientation))
                 key = cv2.waitKey(delay_ms) & 0xFF
                 if key in (ord("q"), 27):
                     break
-                if key == ord("r"):
+                if key == ord("o"):
+                    orientation = "black-bottom" if orientation == "white-bottom" else "white-bottom"
+                    selector.message = f"Orientation set to {orientation}"
+                elif key == ord("r"):
                     selector.region = None
                     selector.drag_start = selector.drag_end = None
                     selector.message = "Selection cleared - drag around the full 8x8 board"
@@ -152,7 +137,7 @@ def run_live_preview(monitor: int = 1, fps: int = 12,
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Rooki v0.3.1 continuous screen vision")
+    parser = argparse.ArgumentParser(description="Rooki v0.3.2 board geometry and orientation preview")
     parser.add_argument("--monitor", type=int, default=1, help="mss monitor index (default: 1)")
     parser.add_argument("--fps", type=int, default=12, help="Preview rate, 1-60 (default: 12)")
     parser.add_argument("--screenshot", type=Path,
