@@ -17,6 +17,7 @@ from .piece_recognition import PieceRecognizer, recognize_board
 from .legal_moves import board_from_recognition, legal_destinations
 from .board_tracking import StableBoardTracker
 from .screen_player import color_for_seat, plan_screen_move
+from .autonomous import position_key
 
 import cv2
 import numpy as np
@@ -237,6 +238,11 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     recognizer = PieceRecognizer.load(samples_path) if samples_path and samples_path.exists() else None
     if auto_play and recognizer is None:
         raise RuntimeError("Auto-play needs calibrated piece samples. Capture a board with S, run rooki.calibrate, then pass --samples data/piece_samples.json.")
+    if auto_play and recognizer is not None:
+        try:
+            recognizer.validate_complete()
+        except ValueError as exc:
+            raise RuntimeError(f"Auto-play cannot start: {exc}") from exc
     latest_predictions = None
     legal_targets: list[str] = []
     last_recognition = 0.0
@@ -244,7 +250,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     current_board = None
     board_tracker = StableBoardTracker(required_frames=2)
     mouse_controller = None
-    expected_board_fen = None
+    expected_position_key = None
     expected_verify_after = 0.0
     auto_paused = False
     screenshot_path = screenshot or Path("data") / "rooki-window-capture.png"
