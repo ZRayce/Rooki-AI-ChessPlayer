@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rooki-chess-streamer"
-version = "0.7.0"
+version = "0.8.0"
 description = "Rooki.exe beginner chess streamer prototype"
 requires-python = ">=3.10"
 dependencies = [
