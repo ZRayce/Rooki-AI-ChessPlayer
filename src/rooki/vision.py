@@ -19,6 +19,7 @@ from .legal_moves import board_from_recognition, legal_destinations
 from .board_tracking import StableBoardTracker
 from .screen_player import color_for_seat, plan_screen_move
 from .autonomous import position_key
+from .recovery import SessionCheckpoint, SessionWatchdog
 
 import cv2
 import numpy as np
@@ -215,7 +216,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                      window_title: str | None = None, samples_path: Path | list[Path] | None = None,
                      turn: str = "white", enable_mouse: bool = False,
                      auto_play: bool = False, play_as: str = "top",
-                     auto_detect: bool = True) -> None:
+                     auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json")) -> None:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
@@ -261,8 +262,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     expected_position_key = None
     expected_verify_after = 0.0
     auto_paused = False
+    watchdog = SessionWatchdog(timeout_seconds=8.0)
+    last_checkpoint_key = None
     screenshot_path = screenshot or Path("data") / "rooki-window-capture.png"
-    latest: dict[str, np.ndarray | None] = {"frame": None}
+    latest: dict[str, object] = {"frame": None}
     frame_lock = threading.Lock()
     capture_closed = threading.Event()
     callback_errors: list[BaseException] = []
@@ -280,6 +283,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             bgr = frame.convert_to_bgr().frame_buffer.copy()
             with frame_lock:
                 latest["frame"] = bgr
+                watchdog.heartbeat()
         except BaseException as exc:
             callback_errors.append(exc)
 
@@ -328,6 +332,11 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             with frame_lock:
                 frame = latest["frame"].copy() if latest["frame"] is not None else None
 
+            if watchdog.stale() and (enable_mouse or auto_play):
+                if selector.mouse_armed or not auto_paused:
+                    selector.mouse_armed = False
+                    auto_paused = True
+                    selector.message = "STALE SCREEN CAPTURE - controls paused; press U after recovery"
             if frame is None:
                 waiting = np.zeros((480, 800, 3), dtype=np.uint8)
                 cv2.putText(waiting, "Waiting for browser window frames...",
@@ -378,6 +387,19 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                 position_message = "Checking board stability - waiting for a second matching frame"
                         else:
                             turn = "white" if stable_board.turn == chess.WHITE else "black"
+                            if checkpoint_path is not None:
+                                key = position_key(stable_board)
+                                if key != last_checkpoint_key:
+                                    try:
+                                        SessionCheckpoint.save(
+                                            checkpoint_path, stable_board,
+                                            {"window_title": selected_title,
+                                             "orientation": orientation,
+                                             "mode": "screen-practice"},
+                                        )
+                                        last_checkpoint_key = key
+                                    except OSError as exc:
+                                        selector.message = f"Checkpoint save failed: {exc}"
                             legal_targets = legal_destinations(stable_board, selector.selected_square) if selector.selected_square else []
                             selector.legal_targets = legal_targets
                             if expected_position_key is not None and time.monotonic() >= expected_verify_after:
@@ -579,6 +601,10 @@ def main() -> None:
                         help="Enable guarded manual mouse moves (still disarmed until M is pressed).")
     parser.add_argument("--auto-play", action="store_true",
                         help="Automatically play the assigned side on a stable, calibrated practice board.")
+    parser.add_argument("--no-checkpoint", action="store_true",
+                        help="Disable crash-recovery checkpoint writes.")
+    parser.add_argument("--checkpoint", type=Path, default=Path("data/rooki_session.json"),
+                        help="Path for the local session checkpoint.")
     parser.add_argument("--no-auto-detect", action="store_true",
                         help="Disable automatic board localization and select the board manually.")
     parser.add_argument("--play-as", choices=("top", "bottom", "white", "black"), default="top",
@@ -586,7 +612,8 @@ def main() -> None:
     args = parser.parse_args()
     run_live_preview(args.fps, args.screenshot, args.window_title, args.samples,
                      args.turn, args.enable_mouse, args.auto_play, args.play_as,
-                     not args.no_auto_detect)
+                     not args.no_auto_detect,
+                     None if args.no_checkpoint else args.checkpoint)
 
 
 if __name__ == "__main__":
