@@ -10,9 +10,11 @@ PIECE_VALUES = {
 
 class BeginnerBrain:
     """A legal but deliberately limited policy; not a strong chess engine."""
-    def __init__(self, seed: int | None = None, randomness: float = 1.35):
+    def __init__(self, seed: int | None = None, randomness: float = 1.35, memory=None):
         self.rng = random.Random(seed)
-        self.randomness = randomness
+        self.memory = memory
+        risk_tolerance = memory.get_profile("risk_tolerance", 1.0) if memory else 1.0
+        self.randomness = randomness * risk_tolerance
 
     def choose_move(self, board: chess.Board) -> chess.Move:
         legal = list(board.legal_moves)
