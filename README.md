@@ -1,12 +1,14 @@
-# Rooki.exe — v0.3.2.1 Clean Capture & Board Geometry
+# Rooki.exe — v0.3.2.2 Feedback-Safe Capture & Board Geometry
 
 Rooki is a beginner-style chess streamer prototype for Windows 11. Stockfish remains a *post-game coach*, not the live move chooser.
 
-## What v0.3.2.1 adds
+## What v0.3.2.2 adds
 
-- On Windows 10/11, marks the OpenCV preview window as excluded from desktop capture using the Windows capture-affinity API.
-- Prevents the preview from capturing itself repeatedly (the recursive mirror / tunnel effect) without hiding the window every frame.
-- Prints whether preview exclusion succeeded; on unsupported setups, use a second monitor as a workaround.
+- Detects the OpenCV preview window's actual desktop rectangle on Windows.
+- Masks that rectangle directly in each MSS frame before displaying or saving it. This prevents recursive preview feedback even when Windows capture-affinity flags are ignored by the capture backend.
+- The preview's former screen area appears as a neutral dark patch in the captured view; move the preview away from the chessboard so it does not cover the board itself.
+
+This replaces the previous display-affinity-only approach, which did not prevent recursion on every Windows capture setup.
 
 ## What v0.3.2 adds
 
@@ -54,7 +56,7 @@ Controls:
 - **O** — toggle coordinate orientation between White-at-bottom and Black-at-bottom.
 - **Q** or **ESC** — close the preview.
 - **R** — clear the board selection.
-- **S** — save the current clean screen frame to `data\\rooki-screen-capture.png`.
+- **S** — save the current feedback-masked screen frame to `data\\rooki-screen-capture.png`.
 
 Optional:
 ```powershell
