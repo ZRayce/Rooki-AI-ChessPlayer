@@ -39,6 +39,25 @@ class RookiPersonalityTests(unittest.TestCase):
     def test_chat_prompt_invites_viewer_interaction(self):
         self.assertIn("Chat", RookiPersonality(seed=4).chat_prompt())
 
+    def test_capture_and_check_set_distinct_moods(self):
+        capture_board = chess.Board("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1")
+        personality = RookiPersonality(seed=5)
+        personality.own_move(capture_board, chess.Move.from_uci("e4d5"))
+        self.assertEqual(personality.mood, "excited")
+
+        checking_board = chess.Board("4k3/8/8/8/8/8/4Q3/4K3 w - - 0 1")
+        personality.own_move(checking_board, chess.Move.from_uci("e2e7"))
+        self.assertEqual(personality.mood, "dramatic")
+
+    def test_game_end_and_special_reactions_set_mood(self):
+        personality = RookiPersonality(seed=6)
+        personality.game_end("mate")
+        self.assertEqual(personality.mood, "heartbreak")
+        personality.victory_reaction()
+        self.assertEqual(personality.mood, "victory")
+        personality.blunder_reaction("dropped a rook")
+        self.assertEqual(personality.mood, "heartbreak")
+
 
 if __name__ == "__main__":
     unittest.main()
