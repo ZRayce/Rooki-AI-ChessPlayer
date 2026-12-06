@@ -1,3 +1,51 @@
+# Rooki.exe — v0.8 streamer upgrade
+
+> Every move is a lesson. Every loss is a level up.
+
+Rooki is a beginner-style chess streamer project with a deliberately imperfect live move policy,
+a post-game Stockfish coach, desktop board vision, offline voice, Twitch chat controls,
+persistent memory, and a local OBS overlay.
+
+## Quick setup
+
+1. Install the project in a Windows PowerShell virtual environment:
+
+   ```powershell
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   pip install -e ".[voice,twitch]"
+   ```
+
+2. Copy `.env.example` to `.env` and fill in only the integrations you want to use.
+   See [the configuration guide](docs/CONFIGURATION.md). Keep `.env` private.
+3. Run the preflight check with `python -m rooki.diagnostics`.
+4. Start a local practice game with `python -m rooki`.
+5. Start the official Lichess Bot adapter with your approved challenger account:
+
+   ```powershell
+   python -m rooki.lichess_bot --allow-user YOUR_CHALLENGER_USERNAME --overlay --twitch
+   ```
+
+The Vosk model is picked up from `ROOKI_VOSK_MODEL` when configured. Omit `--twitch`
+if Twitch chat is not configured.
+
+Lichess Bot accounts play challenge games only. A separate personal Lichess account must send
+the challenge to Rooki; an account cannot challenge itself. The adapter only accepts explicitly
+casual standard challenges from usernames on the allow-list. Never use desktop automation to
+assist in human-rated games or bypass platform restrictions.
+
+## What v0.8 improves
+
+- Loads private local settings from `.env` without an extra dependency; existing terminal
+  environment variables take precedence.
+- Tracks multiple accepted Lichess challengers independently and reports why incoming challenges
+  are accepted or declined.
+- Local console practice now uses the persistent risk profile and Rooki's personality dialogue.
+- Aligns package metadata and runtime version at 0.8.0.
+- Adds cross-platform tests for configuration and local practice behavior.
+
+---
 ## Twitch chat integration
 
 Rooki can connect to Twitch using the current EventSub WebSocket and Helix chat APIs (rather than the legacy IRC connection):
