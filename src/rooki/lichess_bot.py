@@ -184,13 +184,15 @@ class LichessBotAdapter:
                  on_message: Callable[[str], None] = print,
                  voice_model: Path | None = None,
                  personality: RookiPersonality | None = None,
-                 memory: RookiMemory | None = None) -> None:
+                 memory: RookiMemory | None = None,
+                 on_mood: Callable[[str], None] | None = None) -> None:
         self.api = api
         self.allow_users = {name.casefold() for name in allow_users}
         self.memory = memory or RookiMemory()
         self.player = player or AutonomousPlayer(BeginnerBrain(memory=self.memory))
         self.personality = personality or RookiPersonality(memory=self.memory)
         self.on_message = on_message
+        self.on_mood = on_mood or (lambda _mood: None)
         self.voice_model = Path(voice_model) if voice_model else None
         self._paused = threading.Event()
         self._stop = threading.Event()
@@ -198,9 +200,14 @@ class LichessBotAdapter:
 
     def _say(self, message: str) -> None:
         self.on_message(message)
+        mood = getattr(self.personality, "mood", "happy")
+        try:
+            self.on_mood(mood)
+        except Exception:
+            pass
         if self._speech is not None:
             try:
-                self._speech.speak(message)
+                self._speech.speak(message, mood=mood)
             except Exception as exc:
                 self.on_message(f"Rooki TTS warning: {exc}")
 
@@ -481,6 +488,7 @@ def main() -> None:
             allow_users=set(args.allow_user),
             voice_model=args.voice_model,
             on_message=notify,
+            on_mood=(lambda mood: overlay_state.update(mood=mood)) if overlay_state is not None else None,
         )
         if args.twitch:
             from .twitch_chat import TwitchChatClient
