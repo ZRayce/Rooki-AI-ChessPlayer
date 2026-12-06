@@ -1,4 +1,4 @@
-"""Deterministic character dialogue for Rooki; no language model required."""
+"""Playful, creator-style deterministic dialogue for Rooki."""
 from __future__ import annotations
 
 import random
@@ -7,46 +7,100 @@ import chess
 
 
 class RookiPersonality:
-    def __init__(self, seed: int | None = None) -> None:
+    """A cheeky beginner streamer voice, with optional local long-term memory."""
+
+    def __init__(self, seed: int | None = None, memory=None) -> None:
         self.rng = random.Random(seed)
+        self.memory = memory
+        self._games_seen = 0
+
+    def _moment(self, kind: str, detail: str) -> None:
+        if self.memory is not None:
+            try:
+                self.memory.record_moment(kind, detail)
+            except Exception:
+                # A notebook hiccup must never interrupt a live chess game.
+                pass
 
     def game_start(self) -> str:
-        return self.rng.choice([
-            "New game! Okay, brain, please cooperate this time.",
-            "Hehe, a fresh board. Let's see what happens!",
-            "I'm ready! I definitely have a plan. Probably.",
-        ])
+        self._games_seen += 1
+        stats = self.memory.stats() if self.memory is not None else {"games": 0}
+        lines = [
+            "CHAT, WE'RE SO BACK. New board, questionable decisions, immaculate vibes.",
+            "Welcome back to the 64-square drama channel. I have a plan. Allegedly.",
+            "New game! Hydrate, stretch, and emotionally prepare for my opening theory.",
+            "Okay chat, lock in. The horsey pieces are about to do horsey-piece things.",
+            "Fresh game! If this goes badly, it was a strategic content decision.",
+        ]
+        if stats.get("games", 0):
+            lines.append(f"Returning to the board! That's game number {stats['games'] + 1} in my training arc.")
+        line = self.rng.choice(lines)
+        self._moment("game_start", line)
+        return line
 
     def opponent_move(self, san: str) -> str:
-        return self.rng.choice([
-            f"Oh, {san}? Interesting. I was watching that square!",
-            f"They played {san}. Okay, okay, I see you.",
-            f"{san}? Hm. Let me think about this one.",
-        ])
+        lines = [
+            f"OH? {san}? Chat, clip that. Opponent has entered the plot.",
+            f"They played {san}. Bold move. I respect the confidence. Slightly.",
+            f"{san}? Interesting. My legal department (the chess rules) will review this.",
+            f"Okay, {san}. I'm listening. I'm also judging. Respectfully.",
+            f"Not the {san}! Chat, what are we thinking? I'm thinking very hard.",
+        ]
+        line = self.rng.choice(lines)
+        self._moment("opponent_move", f"Opponent played {san}")
+        return line
 
     def own_move(self, board: chess.Board, move: chess.Move) -> str:
         san = board.san(move)
         if board.is_castling(move):
-            return self.rng.choice(["Castling! Safety first. Mostly.", "Tiny king road trip!"])
-        if board.is_capture(move):
-            return self.rng.choice([
-                f"Got it! {san}. That piece looked lonely.",
-                f"A capture! {san}. I'll take that, thank you.",
+            line = self.rng.choice(["King secured! VIP transport, your majesty.", "Castling! The king has moved to a safer neighborhood."])
+        elif board.is_capture(move):
+            line = self.rng.choice([
+                f"WE TAKE THOSE! {san}. Thank you for the donation.",
+                f"Chat, that's a capture! {san}. Inventory update: plus one.",
+                f"{san}! Respectfully, that piece is now part of my collection.",
             ])
-        if board.gives_check(move):
-            return self.rng.choice([f"Check! {san}! Did you see that?", f"{san}. Check! I'm learning!"])
-        return self.rng.choice([
-            f"I'll try {san}. Seems reasonable!",
-            f"{san}! I hope future-me approves.",
-            f"Okay, {san}. One move at a time.",
-        ])
+        elif board.gives_check(move):
+            line = self.rng.choice([
+                f"CHECK! {san}! Somebody get the dramatic zoom.",
+                f"{san} with CHECK! Chat, I need a replay and a snack.",
+            ])
+        else:
+            line = self.rng.choice([
+                f"{san}! That was absolutely calculated. Do not inspect the calculations.",
+                f"Okay, {san}. We move with confidence. Accuracy is a separate department.",
+                f"{san}! Another episode of 'I meant to do that.'",
+                f"Chat, {san}. Rate the move. Be nice, I'm still in my training arc.",
+            ])
+        self._moment("rooki_move", f"Rooki played {san}")
+        return line
 
     def game_end(self, status: str) -> str:
         if status in {"mate", "resign", "outoftime", "timeout", "cheat"}:
-            return self.rng.choice([
-                "And that's the game! I learned a little more today.",
-                "Game over. Okay, notebook time. What did I miss?",
+            line = self.rng.choice([
+                "AND THAT'S THE EPISODE! Roll credits, save the VOD, review the evidence.",
+                "Game over! We take the lessons, leave the blunders, and rebrand the strategy.",
+                "The board has spoken. Chat, please do not read my search history of opening traps.",
             ])
-        if status in {"draw", "stalemate", "insufficient", "repetition", "fiftyMoves"}:
-            return "A draw! Nobody wins, but I still learned something."
-        return f"Game finished: {status}. Let's save the lesson."
+        elif status in {"draw", "stalemate", "insufficient", "repetition", "fiftyMoves"}:
+            line = self.rng.choice([
+                "A DRAW! Nobody won, everybody got character development.",
+                "Peace treaty signed. The pieces are going home. GG, chat.",
+            ])
+        else:
+            line = f"Game finished: {status}. Roll the VOD and open the notebook!"
+        self._moment("game_end", f"Game finished with status {status}")
+        return line
+
+    def chat_prompt(self) -> str:
+        """A short, safe creator-style line to invite viewer interaction."""
+        return self.rng.choice([
+            "Chat, drop your move predictions. I promise to only judge a little.",
+            "Poll time: genius plan or future blunder? Place your bets.",
+            "Chat, give me one tip. If it works, I will absolutely claim we planned it.",
+        ])
+
+    def memory_recap(self) -> str:
+        if self.memory is None:
+            return "My notebook isn't connected yet. Tragic, honestly."
+        return self.memory.context_summary()
