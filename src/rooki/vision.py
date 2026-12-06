@@ -575,7 +575,16 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             raise ValueError("Uncertain squares: " + ", ".join(uncertain[:12]))
                         symbols = {sq: pred.label for sq, pred in latest_predictions.items()}
                         board = board_from_recognition(symbols, turn=turn)
+                        previous_trusted = board_tracker.board
                         stable_board = board_tracker.observe(board)
+                        if (game_started and previous_trusted is not None
+                                and stable_board is not None
+                                and previous_trusted.board_fen() != stable_board.board_fen()
+                                and stable_board.move_stack):
+                            last_move = stable_board.peek()
+                            bot_color = color_for_seat(play_as, orientation)
+                            if previous_trusted.turn != bot_color:
+                                announce(personality.opponent_move(previous_trusted.san(last_move)))
                         current_board = stable_board
                         if stable_board is None:
                             selector.mouse_armed = False
