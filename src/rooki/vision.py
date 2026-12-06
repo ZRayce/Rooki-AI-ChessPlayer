@@ -62,17 +62,34 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str) 
     if region is not None:
         cv2.rectangle(preview, (region.left, region.top),
                       (region.right, region.bottom), (0, 220, 80), 2)
+        # Use stronger grid lines and high-contrast coordinate tags. The old
+        # 0.32 font was too tiny once the browser preview was scaled to fit.
+        cell_w = region.width / 8
+        cell_h = region.height / 8
+        font_scale = max(0.48, min(0.72, min(cell_w, cell_h) / 105))
+        font_thickness = 2 if min(cell_w, cell_h) >= 55 else 1
         for i in range(1, 8):
-            x = region.left + round(i * region.width / 8)
-            y = region.top + round(i * region.height / 8)
-            cv2.line(preview, (x, region.top), (x, region.bottom), (0, 220, 80), 1)
-            cv2.line(preview, (region.left, y), (region.right, y), (0, 220, 80), 1)
+            x = region.left + round(i * cell_w)
+            y = region.top + round(i * cell_h)
+            cv2.line(preview, (x, region.top), (x, region.bottom), (0, 235, 105), 2, cv2.LINE_AA)
+            cv2.line(preview, (region.left, y), (region.right, y), (0, 235, 105), 2, cv2.LINE_AA)
         for row in range(8):
             for col in range(8):
                 label = screen_square_to_chess(col, row, orientation)
                 x0, y0, _x1, _y1 = region.square_rect(col, row)
-                cv2.putText(preview, label, (x0 + 3, y0 + 15),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.32, (0, 220, 80), 1, cv2.LINE_AA)
+                (text_w, text_h), baseline = cv2.getTextSize(
+                    label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, font_thickness
+                )
+                pad_x, pad_y = 5, 4
+                tag_right = min(x0 + text_w + pad_x * 2, region.right)
+                tag_bottom = min(y0 + text_h + baseline + pad_y * 2, region.bottom)
+                cv2.rectangle(preview, (x0, y0), (tag_right, tag_bottom),
+                              (18, 28, 24), -1)
+                cv2.rectangle(preview, (x0, y0), (tag_right, tag_bottom),
+                              (0, 210, 100), 1, cv2.LINE_AA)
+                cv2.putText(preview, label, (x0 + pad_x, y0 + text_h + pad_y),
+                            cv2.FONT_HERSHEY_SIMPLEX, font_scale, (255, 255, 255),
+                            font_thickness, cv2.LINE_AA)
     if selector.drag_start is not None and selector.drag_end is not None:
         cv2.rectangle(preview, selector.drag_start, selector.drag_end, (0, 190, 255), 2)
 
