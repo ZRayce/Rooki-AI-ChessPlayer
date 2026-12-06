@@ -19,6 +19,7 @@ def test_status_is_safe_to_update_without_running_tk():
 
 def test_start_position_bootstrap_creates_complete_reusable_profile(tmp_path):
     import chess
+    import cv2
     import numpy as np
 
     from rooki.piece_recognition import (
@@ -26,11 +27,18 @@ def test_start_position_bootstrap_creates_complete_reusable_profile(tmp_path):
         create_start_position_profile,
     )
 
-    rng = np.random.default_rng(7)
-    crops = [
-        (square, rng.integers(0, 256, (48, 48, 3), dtype=np.uint8))
-        for square in chess.SQUARE_NAMES
-    ]
+    board = chess.Board()
+    crops = []
+    for square in chess.SQUARE_NAMES:
+        piece = board.piece_at(chess.parse_square(square))
+        base = 190 if (chess.square_file(chess.parse_square(square))
+                       + chess.square_rank(chess.parse_square(square))) % 2 else 90
+        image = np.full((48, 48, 3), (base, base, base), dtype=np.uint8)
+        if piece is not None:
+            shade = 245 if piece.color == chess.WHITE else 15
+            cv2.circle(image, (24, 24), 15, (shade, shade, shade), -1)
+            cv2.rectangle(image, (19, 8), (29, 39), (shade, shade, shade), -1)
+        crops.append((square, image))
     destination = tmp_path / "piece_samples_autostart.json"
 
     recognizer = create_start_position_profile(crops, destination)
