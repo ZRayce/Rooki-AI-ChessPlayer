@@ -9,7 +9,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class BoardRegion:
-    """Square board rectangle in monitor-relative pixels."""
+    """Square board rectangle in captured-frame-relative pixels."""
     left: int
     top: int
     width: int
