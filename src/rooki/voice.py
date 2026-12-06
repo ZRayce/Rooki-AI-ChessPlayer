@@ -28,11 +28,11 @@ def parse_command(transcript: str) -> VoiceCommand | None:
     if not text:
         return None
 
-    if re.search(r"\\b(?:don't|do not|never|no need to)\\s+(?:pause|stop|resume|continue)\\b", text):
+    if re.search(r"\b(?:don't|do not|never|no need to)\s+(?:pause|stop|resume|continue)\b", text):
         return None
 
-    pause = re.search(r"\\b(pause|stop moving|hold on|wait a second)\\b", text)
-    resume = re.search(r"\\b(resume|continue|unpause|go ahead)\\b", text)
+    pause = re.search(r"\b(pause|stop moving|hold on|wait a second)\b", text)
+    resume = re.search(r"\b(resume|continue|unpause|go ahead)\b", text)
     if pause and resume:
         return None
     if pause:
@@ -40,15 +40,15 @@ def parse_command(transcript: str) -> VoiceCommand | None:
     if resume:
         return VoiceCommand("resume", transcript=transcript)
 
-    if re.search(r"\\b(status|how are you|whose turn|what is happening)\\b", text):
+    if re.search(r"\b(status|how are you|whose turn|what is happening)\b", text):
         return VoiceCommand("status", transcript=transcript)
-    if re.search(r"\\b(help|what can you do)\\b", text):
+    if re.search(r"\b(help|what can you do)\b", text):
         return VoiceCommand("help", transcript=transcript)
 
-    match = re.search(r"\\b(?:you're|you are|play as|be)\\s+(white|black)\\b", text)
+    match = re.search(r"\b(?:you're|you are|play as|be)\s+(white|black)\b", text)
     if match:
         return VoiceCommand("set_color", match.group(1), transcript)
-    match = re.search(r"\\b(?:i'm|i am)\\s+(white|black)\\b", text)
+    match = re.search(r"\b(?:i'm|i am)\s+(white|black)\b", text)
     if match:
         human_color = match.group(1)
         rooki_color = "black" if human_color == "white" else "white"
