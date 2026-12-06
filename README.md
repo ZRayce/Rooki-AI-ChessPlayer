@@ -21,7 +21,7 @@ python -m rooki.vision --samples data\\piece_samples.json --turn white --enable-
 4. Press **M** to arm mouse control. Click one of the highlighted legal destinations to drag the piece on the browser board.
 5. Rooki disarms after each move and checks that the visible position changed as expected. Press **M** again for the next move. Press **P** at any time to pause/disarm; **Q** exits.
 
-Use `--turn black` when Black is to move. The side-to-move value alternates after each successfully sent move. Mouse control is disabled by default and should first be tested on a local board or another environment where automation is permitted. Coordinate mapping can vary with Windows display scaling and browser capture behavior; verify the first move carefully.
+Use `--turn black` when Black is to move. The side-to-move value alternates after each successfully sent move. Mouse control is disabled by default and should first be tested on a local board or another environment where automation is permitted. Coordinate mapping can vary with Windows display scaling and browser capture behavior; verify the first move carefully. Pawn promotion is deliberately blocked in this initial build; castling and en-passant rights cannot be inferred from a screenshot.
 
 ## v0.4 foundation
 
