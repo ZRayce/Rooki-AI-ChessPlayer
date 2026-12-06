@@ -1,0 +1,6 @@
+Metadata-Version: 2.4
+Name: rooki-chess-streamer
+Version: 0.2.0
+Summary: Rooki.exe beginner chess streamer prototype
+Requires-Python: >=3.10
+Requires-Dist: python-chess<2.0,>=1.999

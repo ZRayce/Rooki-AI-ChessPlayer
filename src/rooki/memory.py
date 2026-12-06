@@ -1,0 +1,45 @@
+"""Persistent game archive and lesson notebook."""
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from .config import DB_PATH
+
+class RookiMemory:
+    def __init__(self, path: Path = DB_PATH):
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as con:
+            con.execute("""CREATE TABLE IF NOT EXISTS games (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                played_at TEXT NOT NULL, result TEXT NOT NULL,
+                pgn TEXT NOT NULL, plies INTEGER NOT NULL)""")
+            con.execute("""CREATE TABLE IF NOT EXISTS lessons (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL, lesson TEXT NOT NULL,
+                source_game_id INTEGER,
+                FOREIGN KEY(source_game_id) REFERENCES games(id))""")
+
+    def _connect(self):
+        return sqlite3.connect(self.path)
+
+    def save_game(self, result: str, pgn: str, plies: int) -> int:
+        with self._connect() as con:
+            cur = con.execute(
+                "INSERT INTO games (played_at,result,pgn,plies) VALUES (?,?,?,?)",
+                (datetime.now(timezone.utc).isoformat(), result, pgn, plies))
+            return int(cur.lastrowid)
+
+    def add_lesson(self, lesson: str, source_game_id: int | None = None):
+        lesson = lesson.strip()
+        if not lesson:
+            return
+        with self._connect() as con:
+            con.execute("INSERT INTO lessons (created_at,lesson,source_game_id) VALUES (?,?,?)",
+                (datetime.now(timezone.utc).isoformat(), lesson, source_game_id))
+
+    def stats(self):
+        with self._connect() as con:
+            games, plies = con.execute(
+                "SELECT COUNT(*),COALESCE(SUM(plies),0) FROM games").fetchone()
+            lessons = con.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]
+        return {"games": games, "plies": plies, "lessons": lessons}

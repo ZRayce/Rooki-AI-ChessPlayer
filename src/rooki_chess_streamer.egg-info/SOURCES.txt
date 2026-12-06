@@ -1,0 +1,14 @@
+README.md
+pyproject.toml
+src/rooki/__init__.py
+src/rooki/__main__.py
+src/rooki/brain.py
+src/rooki/config.py
+src/rooki/game.py
+src/rooki/memory.py
+src/rooki/review.py
+src/rooki_chess_streamer.egg-info/PKG-INFO
+src/rooki_chess_streamer.egg-info/SOURCES.txt
+src/rooki_chess_streamer.egg-info/dependency_links.txt
+src/rooki_chess_streamer.egg-info/requires.txt
+src/rooki_chess_streamer.egg-info/top_level.txt
