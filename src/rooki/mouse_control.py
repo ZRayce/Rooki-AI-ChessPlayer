@@ -8,6 +8,14 @@ import time
 import chess
 
 
+
+def promotion_key_for_move(move: chess.Move) -> str | None:
+    """Return the conventional keyboard choice for a legal promotion move."""
+    if move.promotion is None:
+        return None
+    return chess.piece_symbol(move.promotion)
+
+
 class WindowMouseController:
     """Translate captured-window coordinates to desktop coordinates and drag pieces.
 
@@ -83,4 +91,16 @@ class WindowMouseController:
         start = self.square_center(region, chess.square_name(move.from_square), orientation)
         end = self.square_center(region, chess.square_name(move.to_square), orientation)
         self.drag(start, end)
+        promotion_key = promotion_key_for_move(move)
+        if promotion_key is not None:
+            # Many browser chessboards accept q/r/b/n while the promotion
+            # chooser is open. The live board verifier remains authoritative:
+            # if the site ignores this key, Rooki pauses instead of guessing.
+            time.sleep(0.2)
+            press = getattr(self.gui, "press", None)
+            if not callable(press):
+                raise RuntimeError(
+                    "This mouse backend cannot select a promotion piece by keyboard."
+                )
+            press(promotion_key)
         return move
