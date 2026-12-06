@@ -59,6 +59,25 @@ See [configuration](docs/CONFIGURATION.md) for voice and cost details.
 
 Rooki's primary play path is screen vision and local mouse control; no Lichess or Chess.com API is required. Use only local practice/analysis boards or environments where automation is explicitly permitted. Never automate rated human games or bypass platform protections.
 
+## Move-quality analysis (v1.3 work in progress)
+
+Rooki's local strategy can compare a legal move with the best move found by the
+same bounded search. This is intended for coaching and post-game review; the
+centipawn thresholds are practical labels, not a promise of engine-grade analysis.
+
+```python
+import chess
+from rooki.strategy import StrategicBrain
+
+board = chess.Board()
+move = chess.Move.from_uci("e2e4")
+report = StrategicBrain(depth=2).analyze_move(board, move)
+print(report.severity, report.centipawn_loss, report.best_move_uci)
+```
+
+The analysis is read-only: it does not change the supplied board. It rejects
+illegal moves and lets callers tune the inaccuracy, mistake and blunder thresholds.
+
 ## v1.2 reliability and strategy upgrades\n\n- Automatic board localization looks for a large, near-square board boundary and keeps manual drag selection as a fallback. It is conservative and may need manual correction on unusual layouts.\n- Multiple calibration JSON profiles can be combined with repeated `--samples` flags to cover more than one piece set/theme. Add labelled examples for each theme; this is not universal zero-shot recognition.\n- The autonomous player now defaults to a bounded alpha-beta strategy with material, piece activity, pawn advancement, king safety and tactical lookahead. Stockfish remains the stronger post-game coach.\n- Board tracking can recover a unique two-ply missed transition; ambiguous or longer gaps still stop for manual re-sync.\n- Promotion moves use the matching q/r/b/n keyboard input after the drag. This depends on the chess UI accepting keyboard promotion; the board verifier remains authoritative and pauses if the resulting position cannot be confirmed.\n- Session checkpoints are atomically saved locally and validated by replaying legal move history. A stale-frame watchdog pauses controls rather than continuing blindly.\n- Run `python -m rooki.stream_smoke` for an offline chess → personality → OBS overlay → checkpoint smoke test. This does not contact Twitch or any chess website.\n\n## What v1.0 improves
 
 - Adds a searchable local notebook for preferences, facts and memorable moments, with additive SQLite migration so existing game archives survive.
