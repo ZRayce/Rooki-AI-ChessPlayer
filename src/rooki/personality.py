@@ -24,7 +24,10 @@ class RookiPersonality:
 
     def game_start(self) -> str:
         self._games_seen += 1
-        stats = self.memory.stats() if self.memory is not None else {"games": 0}
+        try:
+            stats = self.memory.stats() if self.memory is not None else {"games": 0}
+        except Exception:
+            stats = {"games": 0}
         lines = [
             "CHAT, WE'RE SO BACK. New board, questionable decisions, immaculate vibes.",
             "Welcome back, chat, to the 64-square drama channel. I have a plan. Allegedly.",
