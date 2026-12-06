@@ -84,3 +84,8 @@ overlay mirrors the mood with an animated emoji avatar. Blunder commentary is ex
 an explicit reaction for a trusted caller to use only after a move has actually been
 identified as a blunder; Rooki does not pretend to detect engine-certified blunders by
 guessing.
+
+
+## Lichess trusted challengers
+
+Run `python -m rooki.lichess_bot --overlay` in a normal terminal. On first launch, Rooki prompts for one or more separate Lichess usernames and stores them in `data/lichess_allowlist.json`. The file is local and ignored by Git. Later launches do not prompt again. Add another trusted account with `--allow-user USERNAME`; the new account is merged into the saved list. Use `--allowlist-file PATH` to choose a different local file. If the saved file is missing or invalid, Rooki fails closed rather than accepting challenges from everyone.
