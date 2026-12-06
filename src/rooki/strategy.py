@@ -106,7 +106,7 @@ class StrategicBrain:
                 board.push(move)
                 try:
                     if board.is_checkmate():
-                        score = -MATE_SCORE + ply + 1
+                        score = MATE_SCORE - ply - 1
                     elif self._is_draw(board):
                         score = 0
                     else:
