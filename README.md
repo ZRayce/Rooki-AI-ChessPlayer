@@ -12,27 +12,34 @@ persistent memory, and a local OBS overlay.
 
    ```powershell
    py -3.12 -m venv .venv
-   .\\.venv\\Scripts\\Activate.ps1
+   .\.venv\Scripts\Activate.ps1
    python -m pip install --upgrade pip
    pip install -e ".[voice,twitch]"
    ```
 
-2. Copy `.env.example` to `.env` and fill in only the integrations you want to use.
-   See [the configuration guide](docs/CONFIGURATION.md). Keep `.env` private.
-3. Run the preflight check with `python -m rooki.diagnostics`.
-4. Start a local practice game with `python -m rooki`.
-5. Start the official Lichess Bot adapter:
+2. Run `python -m rooki.diagnostics` and make sure the Windows capture and mouse dependencies are available.
+3. Start screen vision with `python -m rooki.vision`, choose your browser window, and drag a rectangle around the full 8x8 board.
+4. Press **S** to save a board screenshot. On exit, note the printed board left/top/size values.
+5. Calibrate the visible board theme with the screenshot coordinates:
 
    ```powershell
-   python -m rooki.lichess_bot --overlay --twitch
+   python -m rooki.calibrate --image data/rooki-window-capture.png --left LEFT --top TOP --size SIZE
    ```
 
-   On first launch, Rooki asks for the separate Lichess account(s) allowed to challenge her.
-   She saves them in `data/lichess_allowlist.json`; future launches need no username argument.
-   Add another trusted account later with `--allow-user USERNAME`.
+   Click examples of every piece and empty squares, then press the matching label key:
+   `.` empty, lowercase letters black, uppercase letters white. Add multiple examples
+   across the current theme; press **Q** to save.
+6. Start autonomous screen play on a permitted local practice/analysis board:
 
-The Vosk model is picked up from `ROOKI_VOSK_MODEL` when configured. Omit `--twitch`
-if Twitch chat is not configured.
+   ```powershell
+   python -m rooki.vision --samples data/piece_samples.json --auto-play --play-as top
+   ```
+
+   Rooki assumes the human is at the bottom and plays the top side by default. Use
+   `--play-as bottom`, `--play-as white` or `--play-as black` to change her side.
+   Press **P** to pause, **U** to resume, **T** to reset/re-sync, and **Q** to quit.
+   The first observed position defaults to White to move; use `--turn black` if
+   the board is already at a position where Black is to move.
 
 ## v1.0 voice, personality and memory
 
@@ -47,19 +54,16 @@ if Twitch chat is not configured.
 
 See [configuration](docs/CONFIGURATION.md) for voice and cost details.
 
-## Lichess play boundaries
+## Platform and play boundaries
 
-Lichess Bot accounts play challenge games only. A separate personal Lichess account must send
-the challenge to Rooki; an account cannot challenge itself. The adapter only accepts explicitly
-casual standard challenges from usernames on the locally saved allow-list. Never use desktop automation to
-assist in human-rated games or bypass platform restrictions.
+Rooki's primary play path is screen vision and local mouse control; no Lichess or Chess.com API is required. Use only local practice/analysis boards or environments where automation is explicitly permitted. Never automate rated human games or bypass platform protections.
 
 ## What v1.0 improves
 
 - Adds a searchable local notebook for preferences, facts and memorable moments, with additive SQLite migration so existing game archives survive.
 - Rooki now has playful creator-style reactions, chat prompts, a training-arc voice and a memory recap.
 - Lichess sessions connect the personality to the same local notebook; a notebook failure never interrupts a game.
-- Board vision now requires two consecutive matching recognized positions before it enables legal targets or move execution.
+- Board vision requires two consecutive matching recognized positions, infers turns from legal one-move transitions, and now supports autonomous mouse play on the assigned side.
 - Piece recognition combines shape and HSV color cues to better distinguish light and dark pieces in a calibrated theme.
 - Mouse control rejects coordinates outside the captured window before moving the desktop pointer.
 - Keeps the OBS overlay local-only and the Lichess adapter on official Bot API endpoints.
@@ -70,9 +74,10 @@ Rooki stores her notebook in `data/rooki_memory.sqlite3` on your PC. It is not u
 
 ## Supported play surfaces
 
-- **Lichess:** official Bot API for approved casual standard challenges only. This is the preferred autonomous online route.
+- **Screen-first play:** reads the selected browser window, recognizes a calibrated board theme, validates legal moves, and uses guarded mouse drags. It is the primary route; no chess-site API is involved.
+- **Lichess:** the old official Bot API adapter remains optional, but is no longer the primary gameplay path.
 - **Browser vision:** captures a selected browser window and reads a calibrated board theme; intended for local practice and analysis boards where automation is permitted. Board detection remains theme-dependent and refuses uncertain positions.
-- **Chess.com:** the vision layer may inspect a visible practice/analysis board, but there is no official Chess.com bot integration in this build. Do not automate rated games against human opponents or bypass site protections.
+- **Chess.com:** use vision only on practice/analysis boards where automation is permitted. Do not automate rated human games or bypass site protections.
 
 ## Twitch chat integration
 
