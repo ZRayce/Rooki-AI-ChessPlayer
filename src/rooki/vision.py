@@ -315,6 +315,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         stable_board = board_tracker.observe(board)
                         current_board = stable_board
                         if stable_board is None:
+                            selector.mouse_armed = False
                             legal_targets = []
                             selector.legal_targets = []
                             if board_tracker.desynchronized:
