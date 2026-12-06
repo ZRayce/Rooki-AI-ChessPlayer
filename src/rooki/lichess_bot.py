@@ -265,6 +265,10 @@ class LichessBotAdapter:
             board = board_from_lichess_state(initial_fen, state.get("moves", ""))
             if board.is_game_over() or board.turn != player_color:
                 continue
+            while self._paused.is_set() and not self._stop.is_set():
+                self._stop.wait(0.1)
+            if self._stop.is_set():
+                return
             current_key = (board.fen(), board.turn)
             if current_key == last_planned_position:
                 continue
@@ -273,6 +277,10 @@ class LichessBotAdapter:
                 board, "white" if player_color == chess.WHITE else "black"
             )
             # Guard against stale state immediately before submitting.
+            while self._paused.is_set() and not self._stop.is_set():
+                self._stop.wait(0.1)
+            if self._stop.is_set():
+                return
             if (board.fen(), board.turn) != current_key:
                 continue
             self.api.make_move(game_id, plan.uci)
@@ -335,6 +343,8 @@ def main() -> None:
                         help="Environment variable containing a bot:play token.")
     parser.add_argument("--upgrade-account", action="store_true",
                         help="Upgrade this fresh Lichess account to a Bot account, then exit.")
+    parser.add_argument("--voice-model", type=Path,
+                        help="Path to an extracted Vosk model folder; enables Hey Rooki and F2 voice commands.")
     args = parser.parse_args()
     token = os.environ.get(args.token_env)
     if not token:
@@ -345,7 +355,8 @@ def main() -> None:
             api.upgrade_account_to_bot()
             print("Lichess account upgraded to Bot account.")
             return
-        LichessBotAdapter(api, allow_users=set(args.allow_user)).run()
+        LichessBotAdapter(api, allow_users=set(args.allow_user),
+                          voice_model=args.voice_model).run()
     except KeyboardInterrupt:
         print("\nRooki: Okay, I'm taking a break!")
     except (LichessAPIError, ValueError) as exc:
