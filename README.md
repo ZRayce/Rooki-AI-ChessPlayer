@@ -37,6 +37,7 @@ if Twitch chat is not configured.
 - Tune `ROOKI_TTS_VOICE`, `ROOKI_TTS_RATE` and `ROOKI_TTS_VOLUME` in `.env`.
 - Vosk speech recognition is also local/offline.
 - Routine personality dialogue is deterministic and makes no LLM API calls.
+- Expressive mood reactions drive local TTS pacing and the animated OBS avatar: excited captures, dramatic checks, smug castling, heartbreak on losses, and crown-worthy wins.
 - Optional future LLM settings default to disabled, temperature 0.85 and a 120-token output cap.
   Temperature affects text-generation randomness, not TTS pitch.
 
