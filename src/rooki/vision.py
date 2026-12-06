@@ -264,6 +264,14 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     auto_paused = False
     watchdog = SessionWatchdog(timeout_seconds=8.0)
     last_checkpoint_key = None
+    restored_checkpoint = None
+    checkpoint_checked = False
+    if checkpoint_path is not None and checkpoint_path.exists():
+        try:
+            restored_checkpoint = SessionCheckpoint.load(checkpoint_path)
+            print(f"Found local session checkpoint from {restored_checkpoint.saved_at}.")
+        except ValueError as exc:
+            print(f"Ignoring invalid session checkpoint: {exc}")
     screenshot_path = screenshot or Path("data") / "rooki-window-capture.png"
     latest: dict[str, object] = {"frame": None}
     frame_lock = threading.Lock()
@@ -386,6 +394,18 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             else:
                                 position_message = "Checking board stability - waiting for a second matching frame"
                         else:
+                            if not checkpoint_checked:
+                                checkpoint_checked = True
+                                if (restored_checkpoint is not None
+                                        and restored_checkpoint.board.board_fen() == stable_board.board_fen()):
+                                    board_tracker.restore(restored_checkpoint.board)
+                                    stable_board = board_tracker.board
+                                    current_board = stable_board
+                                    last_checkpoint_key = position_key(stable_board)
+                                    selector.message = "RESTORED last verified session history from local checkpoint"
+                                    print("Restored matching session history, side to move and castling rights.")
+                                elif restored_checkpoint is not None:
+                                    print("Saved checkpoint does not match the visible board; starting a fresh tracked position.")
                             turn = "white" if stable_board.turn == chess.WHITE else "black"
                             if checkpoint_path is not None:
                                 key = position_key(stable_board)
