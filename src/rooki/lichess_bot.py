@@ -50,7 +50,7 @@ class LichessAPI:
             headers={
                 "Authorization": f"Bearer {self._token}",
                 "Accept": "application/json",
-                "User-Agent": "Rooki-Chess-Streamer/0.6",
+                "User-Agent": "Rooki-Chess-Streamer/0.8",
                 **({"Content-Type": "application/x-www-form-urlencoded"} if body is not None else {}),
             },
         )
@@ -348,35 +348,56 @@ class LichessBotAdapter:
             raise ValueError("No challenge allow-list configured. Add --allow-user USER before running.")
 
         self.on_message("Waiting for casual standard challenges from approved users...")
-        pending_challenger = None
+        # Multiple accepted challenges may be in flight before their gameStart events arrive.
+        pending_challengers: set[str] = set()
         for event in self.api.stream_events():
             kind = event.get("type")
             if kind == "challenge":
                 challenge = event.get("challenge") or {}
                 challenge_id = challenge.get("id")
-                challenger = (challenge.get("challenger") or {}).get("id", "").casefold()
+                challenger = str((challenge.get("challenger") or {}).get("id") or "").casefold()
                 if not challenge_id:
+                    self.on_message("Received a Lichess challenge event without a challenge ID; ignoring it.")
                     continue
                 decision = challenge_decision(challenge, self.allow_users)
+                variant = (challenge.get("variant") or {}).get("key", "unknown")
+                speed = challenge.get("speed", "unknown")
+                mode = "rated" if challenge.get("rated") is True else "casual" if challenge.get("rated") is False else "unspecified"
+                self.on_message(
+                    f"Challenge received from {challenger or 'unknown'} ({mode}, {variant}, {speed})."
+                )
                 if not decision.allowed:
                     self.api.decline_challenge(challenge_id)
                     self.on_message(f"Declined challenge {challenge_id}: {decision.reason}.")
                     continue
                 self.api.accept_challenge(challenge_id)
-                pending_challenger = challenger
-                self.on_message(f"Accepted casual challenge from {challenger}; waiting for its gameStart event.")
-            elif kind == "gameStart" and pending_challenger:
+                pending_challengers.add(challenger)
+                self.on_message(
+                    f"Accepted casual challenge from {challenger}; waiting for its gameStart event."
+                )
+            elif kind == "gameStart":
                 game_info = event.get("game") or {}
                 game_id = game_info.get("id")
-                opponent = (game_info.get("opponent") or {}).get("id", "").casefold()
-                variant = (game_info.get("variant") or {}).get("key")
-                if (not game_id or opponent != pending_challenger
-                        or game_info.get("rated") is not False or variant != "standard"
-                        or game_info.get("speed") == "ultraBullet"):
+                opponent = str((game_info.get("opponent") or {}).get("id") or "").casefold()
+                if not game_id or opponent not in pending_challengers:
                     continue
-                pending_challenger = None
+                variant = (game_info.get("variant") or {}).get("key")
+                if (game_info.get("rated") is not False or variant != "standard"
+                        or game_info.get("speed") == "ultraBullet"):
+                    pending_challengers.discard(opponent)
+                    self.on_message(
+                        f"Skipped game {game_id}: it did not match the casual standard safety checks."
+                    )
+                    continue
+                pending_challengers.discard(opponent)
                 self.on_message(f"Game {game_id} started. Rooki is joining!")
                 self.run_game(game_id, username)
+            elif kind in {"challengeCanceled", "challengeDeclined"}:
+                challenge = event.get("challenge") or {}
+                challenger = str((challenge.get("challenger") or {}).get("id") or "").casefold()
+                if challenger:
+                    pending_challengers.discard(challenger)
+                self.on_message(f"A pending Lichess challenge was {kind.removeprefix('challenge').lower()}.")
 
 
 def game_from_lichess_state_event(event: dict, username: str) -> LichessGame:
@@ -385,8 +406,10 @@ def game_from_lichess_state_event(event: dict, username: str) -> LichessGame:
 
 
 def main() -> None:
+    from .config import load_env_file
     from .logging_setup import configure_logging
 
+    load_env_file()
     logger = configure_logging()
     parser = argparse.ArgumentParser(description="Run Rooki as an official Lichess Bot API account.")
     parser.add_argument("--allow-user", action="append", default=[],
