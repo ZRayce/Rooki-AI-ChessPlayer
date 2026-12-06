@@ -286,7 +286,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             row, col = divmod(index, 8)
                             mapped.append((screen_square_to_chess(col, row, orientation), crop))
                         latest_predictions = recognize_board(mapped, recognizer)
-                        symbols = {sq: pred.label for sq, pred in latest_predictions.items() if pred.accepted}
+                        uncertain = [sq for sq, pred in latest_predictions.items() if not pred.accepted]
+                        if uncertain:
+                            raise ValueError("Uncertain squares: " + ", ".join(uncertain[:12]))
+                        symbols = {sq: pred.label for sq, pred in latest_predictions.items()}
                         board = board_from_recognition(symbols, turn=turn)
                         legal_targets = legal_destinations(board, selector.selected_square) if selector.selected_square else []
                         position_message = f"Valid position | {len(symbols)} confident squares"
