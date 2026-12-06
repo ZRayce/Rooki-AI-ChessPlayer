@@ -49,6 +49,11 @@ class BoardGeometryTests(unittest.TestCase):
         crops = list(crop_squares(frame, BoardRegion(0, 0, 640, 640)))
         self.assertEqual(64, len(crops))
         self.assertTrue(all(crop.shape == (80, 80, 3) for _, crop in crops))
+        self.assertEqual("a8", crops[0][0])
+        self.assertEqual("h1", crops[-1][0])
+        black_bottom = list(crop_squares(frame, BoardRegion(0, 0, 640, 640), "black-bottom"))
+        self.assertEqual("h1", black_bottom[0][0])
+        self.assertEqual("a8", black_bottom[-1][0])
 
 
 if __name__ == "__main__":
