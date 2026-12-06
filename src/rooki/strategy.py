@@ -61,7 +61,7 @@ class StrategicBrain:
         if board.is_stalemate() or board.is_insufficient_material():
             return 0
         if depth <= 0:
-            return self._evaluate(board)
+            return self._quiescence(board, alpha, beta, ply, remaining=6)
 
         moves = sorted(
             board.legal_moves,
@@ -75,6 +75,46 @@ class StrategicBrain:
             board.push(move)
             try:
                 score = -self._search(board, depth - 1, -beta, -alpha, ply + 1)
+            finally:
+                board.pop()
+            value = max(value, score)
+            alpha = max(alpha, value)
+            if alpha >= beta:
+                break
+        return value
+
+    def _quiescence(self, board: chess.Board, alpha: float, beta: float,
+                    ply: int, remaining: int) -> float:
+        """Extend tactical captures and check evasions beyond the nominal horizon."""
+        self.nodes += 1
+        if board.is_checkmate():
+            return -MATE_SCORE + ply
+        if board.is_stalemate() or board.is_insufficient_material():
+            return 0
+        in_check = board.is_check()
+        stand_pat = self._evaluate(board)
+        if remaining <= 0:
+            return stand_pat
+        if not in_check:
+            if stand_pat >= beta:
+                return stand_pat
+            alpha = max(alpha, stand_pat)
+            moves = [
+                move for move in board.legal_moves
+                if board.is_capture(move) or move.promotion is not None
+            ]
+        else:
+            moves = list(board.legal_moves)
+            if not moves:
+                return -MATE_SCORE + ply
+        moves.sort(key=lambda move: self._move_order(board, move), reverse=True)
+        value = -float("inf") if in_check else stand_pat
+        for move in moves:
+            board.push(move)
+            try:
+                score = -self._quiescence(
+                    board, -beta, -alpha, ply + 1, remaining - 1
+                )
             finally:
                 board.pop()
             value = max(value, score)
