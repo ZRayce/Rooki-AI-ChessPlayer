@@ -39,10 +39,28 @@ def _descriptor(image: np.ndarray) -> np.ndarray:
     hog = cv2.HOGDescriptor(
         (64, 64), (16, 16), (8, 8), (8, 8), 9
     )
-    vector = hog.compute(gray).reshape(-1).astype(np.float32)
-    norm = float(np.linalg.norm(vector))
-    if norm > 1e-8:
-        vector /= norm
+    shape_vector = hog.compute(gray).reshape(-1).astype(np.float32)
+    shape_norm = float(np.linalg.norm(shape_vector))
+    if shape_norm > 1e-8:
+        shape_vector /= shape_norm
+
+    # Grayscale HOG alone can confuse visually similar light/dark pieces.
+    # Add a compact HSV histogram so the active theme's piece contrast and
+    # color survive recognition; this is recomputed from each calibration set.
+    if crop.ndim == 3:
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        color_features = []
+        for channel, bins, upper in ((0, 8, 180), (1, 8, 256), (2, 8, 256)):
+            hist = cv2.calcHist([hsv], [channel], None, [bins], [0, upper]).reshape(-1)
+            hist = hist.astype(np.float32)
+            hist_sum = float(hist.sum())
+            if hist_sum > 1e-8:
+                hist /= hist_sum
+            color_features.extend(hist.tolist())
+        color_vector = np.asarray(color_features, dtype=np.float32)
+        vector = np.concatenate((shape_vector, color_vector * 0.5))
+    else:
+        vector = shape_vector
     return vector
 
 
