@@ -1,4 +1,41 @@
-# Rooki.exe — v0.3.3 Window Capture & Board Geometry
+# Rooki.exe — v0.4 Piece Recognition & Legal Chess Moves
+
+## v0.4 foundation
+
+- Adds a calibrated OpenCV/HOG recognizer for the active chess-piece theme. It uses labelled square examples rather than claiming one template works across all themes.
+- Predictions include confidence and an ambiguity rejection threshold. Uncertain squares remain unknown instead of being silently guessed.
+- Adds position construction and validation with python-chess, including legal destination-square and SAN move helpers.
+- Supports mid-game positions: the recognizer reads the visible arrangement; it does not require the normal starting position.
+
+### Calibrate a piece theme
+
+1. Save a screenshot from the vision preview with **S**.
+2. Use the screenshot's board rectangle coordinates and run:
+
+~~~powershell
+python -m rooki.calibrate --image data\\rooki-window-capture.png --left 200 --top 100 --size 640
+~~~
+
+3. Click sample squares and press the matching label key: `.` for empty, lowercase `p n b r q k` for black pieces, uppercase `P N B R Q K` for white pieces. Repeat with several examples of every piece and empty squares, ideally from different board positions. Press **Q** to save `data/piece_samples.json`.
+
+Calibration must match the site's current board theme and piece set. Recalibrate when the theme changes. For reliable results, collect multiple samples per class; if a square is ambiguous it should be treated as unknown.
+
+### Legal move engine
+
+`rooki.legal_moves` accepts a recognized square-to-piece map and validates it with python-chess:
+
+~~~python
+import chess
+from rooki.legal_moves import board_from_recognition, legal_destinations
+
+pieces = {"e1": "K", "e8": "k", "e2": "P", "d7": "p"}
+board = board_from_recognition(pieces, turn="white")
+print(legal_destinations(board, "e2"))  # ['e3', 'e4']
+~~~
+
+The visible board alone cannot reveal castling history or en-passant rights. Those special rights are therefore not assumed for an arbitrary mid-game screenshot.
+
+## v0.3.3 Window Capture
 
 Rooki is a beginner-style chess streamer prototype for Windows 11. Stockfish remains a *post-game coach*, not the live move chooser.
 
@@ -27,7 +64,7 @@ This is geometry/orientation only, not automatic piece recognition. Orientation 
 - Non-blocking click-and-drag board selection.
 - Live 8x8 grid overlay and keyboard controls.
 
-Piece recognition, automatic turn detection, mouse control, and voice are upcoming steps.
+Automatic turn detection, live legal-move overlay integration, mouse control, and voice are upcoming steps.
 
 ## Windows 11 setup
 
@@ -82,10 +119,17 @@ python -m rooki
 
 ## Important boundaries
 
-- Live vision captures a selected application window and overlays a manually selected board rectangle. It does not identify pieces, infer legal moves, click, drag, or interact with a chess website.
+- Live vision captures a selected application window and overlays a manually selected board rectangle. It does not yet draw recognized pieces or legal-move destinations on the live preview, click, drag, or interact with a chess website. The v0.4 recognition and legal-move modules are available as a separate foundation.
 - Screen capture can include private information. Select only the intended browser window and save screenshots only when needed.
 - Test on a local board first. Any future automated play must respect the chess platform's rules and permissions.
 - Rooki's live move chooser remains intentionally weak and does not consult Stockfish.
+
+## Next v0.4 steps
+
+1. Connect calibrated recognition to the live preview and show confidence/uncertain squares.
+2. Add click-a-piece legal-destination highlights using the validated python-chess position.
+3. Improve automatic turn inference and recognize moves over time.
+4. Add safe move execution only in permitted test environments.
 
 ## Next v0.3 steps
 
