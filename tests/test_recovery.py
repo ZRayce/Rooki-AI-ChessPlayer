@@ -4,7 +4,7 @@ from pathlib import Path
 
 import chess
 
-from rooki.recovery import SessionCheckpoint, SessionWatchdog
+from rooki.recovery import ReconnectBackoff, SessionCheckpoint, SessionWatchdog
 
 
 class SessionRecoveryTests(unittest.TestCase):
@@ -32,6 +32,29 @@ class SessionRecoveryTests(unittest.TestCase):
             path.write_text(json.dumps(payload), encoding="utf-8")
             with self.assertRaises(ValueError):
                 SessionCheckpoint.load(path)
+
+    def test_checkpoint_rejects_non_object_json(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "session.json"
+            path.write_text("[]", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                SessionCheckpoint.load(path)
+
+    def test_checkpoint_rejects_invalid_board_on_save(self):
+        board = chess.Board(None)
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                SessionCheckpoint.save(Path(folder) / "session.json", board)
+
+    def test_reconnect_backoff_grows_caps_and_resets(self):
+        backoff = ReconnectBackoff(initial_seconds=1, maximum_seconds=4, multiplier=2)
+        self.assertEqual([backoff.next_delay() for _ in range(5)], [1, 2, 4, 4, 4])
+        backoff.reset()
+        self.assertEqual(backoff.next_delay(), 1)
+
+    def test_reconnect_backoff_rejects_invalid_parameters(self):
+        with self.assertRaises(ValueError):
+            ReconnectBackoff(initial_seconds=5, maximum_seconds=2)
 
     def test_watchdog_detects_stale_frame_stream(self):
         watchdog = SessionWatchdog(timeout_seconds=5)
