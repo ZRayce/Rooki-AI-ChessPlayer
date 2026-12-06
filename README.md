@@ -1,3 +1,35 @@
+## Offline voice controls
+
+Rooki's voice listener is optional and runs locally with Vosk; it does not send microphone audio to a cloud speech service. It supports the preferred wake phrase and the F2 backup:
+
+- Say **Hey Rooki!** and then a command, or say the wake phrase and command in one sentence.
+- Tap **F2** to send the next recognized sentence as a push-to-talk command.
+- Supported commands: pause, resume, status, help, and color assignment.
+- During a Lichess game, the server remains authoritative for Rooki's color; a spoken color correction is acknowledged but does not override the actual game assignment.
+- Optional pyttsx3 speech output uses the local system voice.
+
+### Install and configure voice
+
+Install the optional voice packages:
+
+~~~powershell
+pip install -e ".[voice]"
+~~~
+
+Download and extract the Vosk small English model from https://alphacephei.com/vosk/models and place the folder at:
+
+~~~text
+models\vosk-model-small-en-us-0.15
+~~~
+
+Then start Rooki with voice enabled:
+
+~~~powershell
+python -m rooki.lichess_bot --allow-user YourMainAccount --voice-model models\vosk-model-small-en-us-0.15
+~~~
+
+The first voice build provides local speech recognition, wake-word/F2 activation, command parsing, pause/resume control for Lichess moves, and optional TTS. Microphone hardware, Windows audio drivers, and the downloaded Vosk model still need to be checked on the target PC.
+
 # Rooki.exe — v0.6 Autonomous Lichess Bot foundation
 
 ## Official Lichess Bot API
