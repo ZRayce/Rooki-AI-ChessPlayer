@@ -43,6 +43,22 @@ class StableBoardTrackerTests(unittest.TestCase):
         self.assertIsNone(tracker.observe(changed))
         self.assertIsNotNone(tracker.observe(changed))
 
+    def test_recovers_unique_two_ply_transition(self):
+        tracker = StableBoardTracker(required_frames=2)
+        start = chess.Board()
+        tracker.observe(start)
+        tracker.observe(start)
+        after_two = start.copy()
+        after_two.push_uci("e2e4")
+        after_two.push_uci("e7e5")
+        self.assertIsNone(tracker.observe(after_two))
+        recovered = tracker.observe(after_two)
+        self.assertIsNotNone(recovered)
+        self.assertEqual(recovered.board_fen(), after_two.board_fen())
+        self.assertEqual(recovered.turn, chess.WHITE)
+        self.assertFalse(tracker.desynchronized)
+        self.assertIn("two-ply", tracker.last_error)
+
     def test_skipped_or_illegal_transition_fails_closed(self):
         tracker = StableBoardTracker(required_frames=2)
         start = chess.Board()
@@ -51,6 +67,7 @@ class StableBoardTrackerTests(unittest.TestCase):
         skipped = start.copy()
         skipped.push_uci("e2e4")
         skipped.push_uci("e7e5")
+        skipped.push_uci("g1f3")
         self.assertIsNone(tracker.observe(skipped))
         self.assertIsNone(tracker.observe(skipped))
         self.assertTrue(tracker.desynchronized)
