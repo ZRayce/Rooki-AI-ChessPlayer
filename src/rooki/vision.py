@@ -129,6 +129,20 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str, 
                 cv2.putText(preview, label, (x0 + pad_x, y0 + text_h + pad_y),
                             cv2.FONT_HERSHEY_SIMPLEX, font_scale, (255, 255, 255),
                             font_thickness, cv2.LINE_AA)
+        # Show the actual classifier output in every square. A detected outer
+        # rectangle is not proof that piece recognition or orientation is right.
+        if predictions is not None:
+            for square, prediction in predictions.items():
+                col, row = chess_square_to_screen(square, orientation)
+                x0, y0, x1, y1 = region.square_rect(col, row)
+                symbol = "·" if prediction.label == "." else prediction.label
+                color = (80, 245, 120) if prediction.accepted else (40, 70, 255)
+                scale = max(0.55, min(0.9, min(x1 - x0, y1 - y0) / 65))
+                cv2.putText(preview, symbol, (x0 + 7, y0 + int((y1-y0)*0.70)),
+                            cv2.FONT_HERSHEY_SIMPLEX, scale, color, 2, cv2.LINE_AA)
+                confidence_text = f"{prediction.confidence:.0%}"
+                cv2.putText(preview, confidence_text, (x0 + 5, y1 - 5),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.30, color, 1, cv2.LINE_AA)
     if selector.drag_start is not None and selector.drag_end is not None:
         cv2.rectangle(preview, selector.drag_start, selector.drag_end, (0, 190, 255), 2)
 
