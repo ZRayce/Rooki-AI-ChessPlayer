@@ -52,7 +52,9 @@ class FloatingControls:
         if self._thread is None or self._closed.is_set():
             return
         self._shutdown.set()
-        self._thread.join(timeout=2)
+        # Let the Tk-owning thread destroy its root and finish mainloop before
+        # interpreter teardown; a timed-out daemon can trigger Tcl_AsyncDelete.
+        self._thread.join()
 
     def _run(self) -> None:
         try:
