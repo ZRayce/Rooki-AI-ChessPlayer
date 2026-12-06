@@ -45,24 +45,51 @@ def parse_command(transcript: str) -> VoiceCommand | None:
 
 
 class SpeechOutput:
-    """Small Windows-friendly offline TTS wrapper using pyttsx3/SAPI."""
+    """Thread-safe offline TTS wrapper using a dedicated pyttsx3 worker."""
 
     def __init__(self, rate: int = 178, volume: float = 0.9) -> None:
         try:
-            import pyttsx3
+            import pyttsx3  # noqa: F401
         except ImportError as exc:
             raise RuntimeError('Install voice support with: pip install -e ".[voice]"') from exc
-        self.engine = pyttsx3.init()
-        self.engine.setProperty("rate", rate)
-        self.engine.setProperty("volume", max(0.0, min(1.0, volume)))
-        self._lock = threading.Lock()
+        self.rate = rate
+        self.volume = max(0.0, min(1.0, volume))
+        self._queue: queue.Queue[str | None] = queue.Queue()
+        self._ready = threading.Event()
+        self._error: Exception | None = None
+        self._thread = threading.Thread(target=self._worker, daemon=True)
+        self._thread.start()
+        if not self._ready.wait(timeout=10):
+            raise RuntimeError("The local speech engine did not initialize in time.")
+        if self._error is not None:
+            raise RuntimeError(f"Could not initialize local speech: {self._error}") from self._error
+
+    def _worker(self) -> None:
+        try:
+            import pyttsx3
+            engine = pyttsx3.init()
+            engine.setProperty("rate", self.rate)
+            engine.setProperty("volume", self.volume)
+            self._ready.set()
+            while True:
+                text = self._queue.get()
+                if text is None:
+                    break
+                engine.say(text)
+                engine.runAndWait()
+        except Exception as exc:
+            self._error = exc
+            self._ready.set()
 
     def speak(self, text: str) -> None:
         if not text:
             return
-        with self._lock:
-            self.engine.say(text)
-            self.engine.runAndWait()
+        if self._error is not None:
+            raise RuntimeError(f"Local speech engine failed: {self._error}") from self._error
+        self._queue.put(text)
+
+    def close(self) -> None:
+        self._queue.put(None)
 
 
 class VoskVoiceListener:
