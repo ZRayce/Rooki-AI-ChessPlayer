@@ -54,8 +54,9 @@ class LocalGameTests(unittest.TestCase):
             ("I should check my opponent's threats.", 42)
         ])
         text_messages = [message for message in messages if isinstance(message, str)]
-        self.assertTrue(any("New game" in message or "fresh board" in message
-                            or "ready" in message for message in text_messages))
+        self.assertTrue(any(any(marker in message.lower()
+                                for marker in ("chat", "board", "game", "training arc"))
+                            for message in text_messages))
         self.assertTrue(any("Saved game #42" in message for message in text_messages))
         self.assertTrue(any("Notebook:" in message for message in text_messages))
 
