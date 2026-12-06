@@ -21,11 +21,15 @@ persistent memory, and a local OBS overlay.
    See [the configuration guide](docs/CONFIGURATION.md). Keep `.env` private.
 3. Run the preflight check with `python -m rooki.diagnostics`.
 4. Start a local practice game with `python -m rooki`.
-5. Start the official Lichess Bot adapter with your approved challenger account:
+5. Start the official Lichess Bot adapter:
 
    ```powershell
-   python -m rooki.lichess_bot --allow-user YOUR_CHALLENGER_USERNAME --overlay --twitch
+   python -m rooki.lichess_bot --overlay --twitch
    ```
+
+   On first launch, Rooki asks for the separate Lichess account(s) allowed to challenge her.
+   She saves them in `data/lichess_allowlist.json`; future launches need no username argument.
+   Add another trusted account later with `--allow-user USERNAME`.
 
 The Vosk model is picked up from `ROOKI_VOSK_MODEL` when configured. Omit `--twitch`
 if Twitch chat is not configured.
@@ -47,7 +51,7 @@ See [configuration](docs/CONFIGURATION.md) for voice and cost details.
 
 Lichess Bot accounts play challenge games only. A separate personal Lichess account must send
 the challenge to Rooki; an account cannot challenge itself. The adapter only accepts explicitly
-casual standard challenges from usernames on the allow-list. Never use desktop automation to
+casual standard challenges from usernames on the locally saved allow-list. Never use desktop automation to
 assist in human-rated games or bypass platform restrictions.
 
 ## What v1.0 improves
