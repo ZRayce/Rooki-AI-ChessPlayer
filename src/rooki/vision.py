@@ -12,6 +12,8 @@ from pathlib import Path
 import threading
 import time
 
+import chess
+
 from .board_geometry import BoardRegion, screen_square_to_chess, chess_square_to_screen, crop_squares
 from .board_detection import detect_board_region
 from .piece_recognition import PieceRecognizer, recognize_board
@@ -218,7 +220,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                      window_title: str | None = None, samples_path: Path | list[Path] | None = None,
                      turn: str = "white", enable_mouse: bool = False,
                      auto_play: bool = False, play_as: str = "top",
-                     auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json")) -> None:
+                     auto_detect: bool = True, checkpoint_path: Path | None = Path("data/rooki_session.json")) -> bool:
     """Capture a selected app window independently of other windows covering it."""
     if not 1 <= fps <= 60:
         raise ValueError("FPS must be between 1 and 60.")
@@ -407,8 +409,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                 if (restored_checkpoint is not None
                                         and restored_checkpoint.board.board_fen() == stable_board.board_fen()
                                         and restored_checkpoint.board.turn == (
-                                            __import__("chess").WHITE if turn == "white"
-                                            else __import__("chess").BLACK
+                                            chess.WHITE if turn == "white"
+                                            else chess.BLACK
                                         )
                                         and restored_checkpoint.metadata.get("window_title") == selected_title):
                                     board_tracker.restore(restored_checkpoint.board)
