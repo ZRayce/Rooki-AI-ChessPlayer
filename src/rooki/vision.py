@@ -271,7 +271,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     print("WGC capture is independent of preview overlap.")
     print("ON SCREEN: drag around the full 8x8 board; press O if the labels face the wrong way.")
     print("WHITE bottom = a1 bottom-left. BLACK bottom = h1 bottom-left.")
-    print("O = flip | R = clear selection | S = save screenshot | Q/ESC = quit.")
+    print("O = flip | T = toggle side-to-move and re-sync | R = clear | S = screenshot | Q/ESC = quit.")
     if recognizer:
         print(f"Loaded {len(recognizer.samples)} piece samples; side to move: {turn}.")
         print("Click a piece to show legal destinations.")
@@ -317,8 +317,13 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         if stable_board is None:
                             legal_targets = []
                             selector.legal_targets = []
-                            position_message = "Checking board stability - waiting for a second matching frame"
+                            if board_tracker.desynchronized:
+                                selector.mouse_armed = False
+                                position_message = f"BOARD OUT OF SYNC - {board_tracker.last_error}"
+                            else:
+                                position_message = "Checking board stability - waiting for a second matching frame"
                         else:
+                            turn = "white" if stable_board.turn == chess.WHITE else "black"
                             legal_targets = legal_destinations(stable_board, selector.selected_square) if selector.selected_square else []
                             selector.legal_targets = legal_targets
                             if expected_board_fen is not None and time.monotonic() >= expected_verify_after:
@@ -403,6 +408,14 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 legal_targets = []
                 selector.drag_start = selector.drag_end = None
                 selector.message = "Selection cleared - drag around the full 8x8 board"
+            elif key == ord("t"):
+                turn = "black" if turn == "white" else "white"
+                board_tracker.reset()
+                current_board = None
+                selector.mouse_armed = False
+                selector.selected_square = None
+                selector.legal_targets = []
+                selector.message = f"Manual re-sync: assuming {turn} to move; press T again to toggle"
             elif key == ord("m") and enable_mouse:
                 if expected_board_fen is not None:
                     selector.mouse_armed = False
