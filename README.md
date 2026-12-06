@@ -294,3 +294,29 @@ Important: prompt text is not treated as a security boundary. Enforceable checks
 - Viewer messages, opponent chat, OCR, speech transcripts, and webpage content are treated as untrusted input; they cannot change safety policy or trigger arbitrary commands.
 
 These safeguards do not grant permission to automate rated human games or bypass platform rules. Use the official Lichess Bot API only for permitted casual bot challenges. See `tests/test_guardrails.py` and `tests/test_prompts.py` for regression coverage.
+
+
+# Rooki v0.7 — streamer readiness and diagnostics
+
+This branch adds local operational safeguards before connecting real accounts or starting a stream:
+
+- Run `python -m rooki.diagnostics` (or `rooki-check`) for a no-network preflight of required Python packages, optional Stockfish, Lichess token presence, Twitch configuration completeness, Vosk model path, piece calibration, and the local data folder.
+- The diagnostic output never prints token values. Missing optional integrations are labelled optional; incomplete Twitch settings and invalid configured paths are warnings.
+- Rotating UTF-8 logs are available through `rooki.logging_setup.configure_logging()`. Common Bearer, Lichess, and Twitch token formats are redacted before console/file output.
+- Voice parsing now ignores negated and contradictory control phrases instead of guessing whether to pause or resume.
+- The speech worker has explicit close behavior and rejects speech requests after shutdown or worker failure.
+- Local-only runtime artifacts (`logs/`, `data/`, and `models/`) are ignored by Git to reduce accidental uploads of screenshots, calibration samples, databases, and downloaded speech models.
+
+## Preflight
+
+After installing the project:
+
+~~~powershell
+python -m rooki.diagnostics
+# or
+rooki-check
+~~~
+
+A warning for an optional integration is not a blocker if you do not plan to use that integration. Required dependency failures return a non-zero exit code.
+
+**Still required before a public stream:** live testing of the selected Lichess Bot account, Twitch token scopes and chat permissions, microphone/audio devices, OBS scene, and the Windows capture/mouse workflow. CI cannot validate your local hardware or platform credentials.
