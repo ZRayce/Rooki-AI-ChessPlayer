@@ -10,7 +10,6 @@ import asyncio
 from dataclasses import dataclass
 import json
 import os
-import sys
 import threading
 from pathlib import Path
 from typing import Callable, Iterator
@@ -400,21 +399,55 @@ def main() -> None:
                         help="Path to an extracted Vosk model folder; enables Hey Rooki and F2 voice commands.")
     parser.add_argument("--twitch", action="store_true",
                         help="Connect Twitch EventSub chat using TWITCH_* environment variables.")
+    parser.add_argument("--overlay", action="store_true",
+                        help="Serve a local OBS browser-source overlay on 127.0.0.1.")
+    parser.add_argument("--overlay-port", type=int, default=8765,
+                        help="Local OBS overlay port (default: 8765).")
     args = parser.parse_args()
     token = os.environ.get(args.token_env)
     if not token:
         parser.error(f"Set {args.token_env} to a Lichess bot:play token first.")
+    overlay_server = None
+    overlay_state = None
     try:
         api = LichessAPI(token)
         if args.upgrade_account:
             api.upgrade_account_to_bot()
             print("Lichess account upgraded to Bot account.")
             return
+        if args.overlay:
+            from .stream_overlay import OverlayState, create_overlay_server
+
+            overlay_state = OverlayState()
+            overlay_server = create_overlay_server(overlay_state, port=args.overlay_port)
+            overlay_thread = threading.Thread(
+                target=overlay_server.serve_forever,
+                name="rooki-obs-overlay",
+                daemon=True,
+            )
+            overlay_thread.start()
+            logger.info("OBS browser source ready: http://127.0.0.1:%s/overlay", args.overlay_port)
+
+        def notify(message: str) -> None:
+            logger.info("%s", message)
+            if overlay_state is not None:
+                status = None
+                lowered = message.casefold()
+                if "connected to lichess" in lowered:
+                    status = "Connected"
+                elif "waiting for" in lowered:
+                    status = "Waiting"
+                elif "game " in lowered and "started" in lowered:
+                    status = "Playing"
+                elif "game ended" in lowered or "saved game" in lowered:
+                    status = "Review"
+                overlay_state.update(status=status, message=message)
+
         adapter = LichessBotAdapter(
             api,
             allow_users=set(args.allow_user),
             voice_model=args.voice_model,
-            on_message=logger.info,
+            on_message=notify,
         )
         if args.twitch:
             from .twitch_chat import TwitchChatClient
@@ -441,6 +474,10 @@ def main() -> None:
     except (LichessAPIError, ValueError) as exc:
         logger.exception("Rooki could not start: %s", exc)
         raise SystemExit(1)
+    finally:
+        if overlay_server is not None:
+            overlay_server.shutdown()
+            overlay_server.server_close()
 
 
 if __name__ == "__main__":
