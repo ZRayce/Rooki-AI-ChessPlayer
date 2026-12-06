@@ -15,6 +15,7 @@ import time
 from .board_geometry import BoardRegion, screen_square_to_chess, chess_square_to_screen, crop_squares
 from .piece_recognition import PieceRecognizer, recognize_board
 from .legal_moves import board_from_recognition, legal_destinations
+from .board_tracking import StableBoardTracker
 
 import cv2
 import numpy as np
@@ -233,6 +234,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
     last_recognition = 0.0
     position_message = "Recognition off - calibrate a piece set first"
     current_board = None
+    board_tracker = StableBoardTracker(required_frames=2)
     mouse_controller = None
     expected_board_fen = None
     expected_verify_after = 0.0
@@ -310,22 +312,29 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             raise ValueError("Uncertain squares: " + ", ".join(uncertain[:12]))
                         symbols = {sq: pred.label for sq, pred in latest_predictions.items()}
                         board = board_from_recognition(symbols, turn=turn)
-                        current_board = board
-                        legal_targets = legal_destinations(board, selector.selected_square) if selector.selected_square else []
-                        selector.legal_targets = legal_targets
-                        if expected_board_fen is not None and time.monotonic() >= expected_verify_after:
-                            if board.board_fen() == expected_board_fen:
-                                position_message = "MOVE VERIFIED - board updated successfully"
-                                selector.message = position_message
-                                expected_board_fen = None
-                            else:
-                                position_message = "MOVE NOT VERIFIED - check board; mouse disarmed"
-                                selector.message = position_message
-                                selector.mouse_armed = False
-                                expected_board_fen = None
+                        stable_board = board_tracker.observe(board)
+                        current_board = stable_board
+                        if stable_board is None:
+                            legal_targets = []
+                            selector.legal_targets = []
+                            position_message = "Checking board stability - waiting for a second matching frame"
                         else:
-                            position_message = f"Valid position | {len(symbols)} confident squares"
+                            legal_targets = legal_destinations(stable_board, selector.selected_square) if selector.selected_square else []
+                            selector.legal_targets = legal_targets
+                            if expected_board_fen is not None and time.monotonic() >= expected_verify_after:
+                                if stable_board.board_fen() == expected_board_fen:
+                                    position_message = "MOVE VERIFIED - stable board matches expected position"
+                                    selector.message = position_message
+                                    expected_board_fen = None
+                                else:
+                                    position_message = "MOVE NOT VERIFIED - stable board differs; mouse disarmed"
+                                    selector.message = position_message
+                                    selector.mouse_armed = False
+                                    expected_board_fen = None
+                            else:
+                                position_message = f"Stable position | {len(symbols)} confident squares"
                     except ValueError as exc:
+                        board_tracker.reset()
                         current_board = None
                         legal_targets = []
                         selector.legal_targets = []
