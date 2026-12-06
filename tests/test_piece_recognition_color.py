@@ -14,6 +14,19 @@ class PieceColorRecognitionTests(unittest.TestCase):
         cv2.circle(image, (40, 40), 12, (piece_value, piece_value, piece_value), -1)
         return image
 
+    def test_incomplete_calibration_reports_missing_symbols(self):
+        recognizer = PieceRecognizer([("P", self.sample(245)), ("p", self.sample(12))])
+        self.assertIn(".", recognizer.missing_labels)
+        with self.assertRaisesRegex(ValueError, "Calibration is incomplete"):
+            recognizer.validate_complete()
+
+    def test_complete_calibration_accepts_all_piece_and_empty_labels(self):
+        labels = ".pnbrqkPNBRQK"
+        samples = [(label, self.sample((index * 19) % 256)) for index, label in enumerate(labels)]
+        recognizer = PieceRecognizer(samples)
+        self.assertFalse(recognizer.missing_labels)
+        recognizer.validate_complete()
+
     def test_color_cues_distinguish_light_and_dark_pieces(self):
         white = self.sample(245)
         black = self.sample(12)
