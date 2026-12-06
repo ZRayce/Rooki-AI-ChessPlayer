@@ -5,6 +5,7 @@ import unittest
 import chess
 
 from rooki.autonomous import AutonomousPlayer
+from rooki.voice import VoiceCommand
 from rooki.lichess_bot import (
     LichessAPI, LichessAPIError, LichessBotAdapter,
     board_from_lichess_state, game_from_full_event,
@@ -195,6 +196,17 @@ class LichessBotTests(unittest.TestCase):
         self.assertEqual(api.accepted, ["challenge-id"])
         self.assertEqual(api.declined, [])
         self.assertEqual(adapter.started, ("actual-game-id", "rooki"))
+
+
+    def test_voice_pause_and_resume_control_game_state(self):
+        adapter = LichessBotAdapter(
+            LichessAPI("token", opener=FakeOpener([])),
+            allow_users={"opponent"}, on_message=lambda _message: None,
+        )
+        adapter.handle_voice_command(VoiceCommand("pause"))
+        self.assertTrue(adapter._paused.is_set())
+        adapter.handle_voice_command(VoiceCommand("resume"))
+        self.assertFalse(adapter._paused.is_set())
 
 
 if __name__ == "__main__":
