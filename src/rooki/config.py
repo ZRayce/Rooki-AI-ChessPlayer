@@ -62,7 +62,7 @@ try:
     LLM_TEMPERATURE = max(0.0, min(1.2, float(os.getenv("ROOKI_LLM_TEMPERATURE", "0.85"))))
 except ValueError:
     LLM_TEMPERATURE = 0.85
-LLM_MAX_OUTPUT_TOKENS = max(48, min(256, int(os.getenv("ROOKI_LLM_MAX_OUTPUT_TOKENS", "120")))
+LLM_MAX_OUTPUT_TOKENS = max(48, min(256, int(os.getenv("ROOKI_LLM_MAX_OUTPUT_TOKENS", "120"))))
 
 TTS_RATE = max(130, min(240, int(os.getenv("ROOKI_TTS_RATE", "188"))))
 try:
