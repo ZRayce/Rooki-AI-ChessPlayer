@@ -142,7 +142,7 @@ class RookiMemory:
             rows = con.execute(
                 "SELECT id,category,content,importance,confidence,created_at,updated_at "
                 "FROM memories" + where +
-                " ORDER BY importance DESC, updated_at DESC LIMIT ?", (*args, limit)
+                " ORDER BY importance DESC, access_count DESC, updated_at DESC LIMIT ?", (*args, limit)
             ).fetchall()
             if rows:
                 con.executemany("UPDATE memories SET access_count=access_count+1 WHERE id=?",
