@@ -6,6 +6,8 @@ This module does not recognize pieces or control the mouse.
 from __future__ import annotations
 
 import argparse
+import ctypes
+from ctypes import wintypes
 from pathlib import Path
 
 from .board_geometry import BoardRegion, screen_square_to_chess
@@ -81,6 +83,37 @@ def _draw_overlay(frame: np.ndarray, selector: BoardSelector, orientation: str) 
     return preview
 
 
+def _exclude_preview_from_capture(window_name: str) -> bool:
+    """Ask Windows 10/11 to omit the preview window from desktop captures.
+
+    This prevents the recursive mirror/tunnel effect without hiding the window
+    on every frame. Other platforms simply use the normal capture path.
+    """
+    if __import__("sys").platform != "win32":
+        return False
+
+    user32 = ctypes.windll.user32
+    hwnd_found = wintypes.HWND()
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def enum_callback(hwnd: wintypes.HWND, _lparam: wintypes.LPARAM) -> bool:
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        title = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, title, length + 1)
+        if title.value == window_name:
+            hwnd_found.value = hwnd
+            return False
+        return True
+
+    user32.EnumWindows(enum_callback, 0)
+    if not hwnd_found.value:
+        return False
+    # WDA_EXCLUDEFROMCAPTURE (0x11) is supported on modern Windows 10/11.
+    return bool(user32.SetWindowDisplayAffinity(hwnd_found, 0x11))
+
+
 def run_live_preview(monitor: int = 1, fps: int = 12,
                      screenshot: Path | None = None) -> None:
     """Continuously capture one monitor and display the selectable board overlay."""
@@ -137,7 +170,7 @@ def run_live_preview(monitor: int = 1, fps: int = 12,
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Rooki v0.3.2 board geometry and orientation preview")
+    parser = argparse.ArgumentParser(description="Rooki v0.3.2.1 clean desktop capture and board orientation")
     parser.add_argument("--monitor", type=int, default=1, help="mss monitor index (default: 1)")
     parser.add_argument("--fps", type=int, default=12, help="Preview rate, 1-60 (default: 12)")
     parser.add_argument("--screenshot", type=Path,
