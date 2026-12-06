@@ -57,15 +57,18 @@ with a 120-token output cap. These are configuration defaults only; no LLM provi
 until a future model adapter is explicitly implemented and enabled. Temperature controls
 randomness, not voice pitch or TTS sound.
 
-## Launch
+## Screen-first practice play
+
+The primary gameplay path uses the selected browser window, calibrated piece recognition and guarded local mouse control. It does not need Lichess or Chess.com API credentials.
 
 ```powershell
 python -m rooki.diagnostics
-python -m rooki.lichess_bot --allow-user YOUR_CHALLENGER_USERNAME --overlay --twitch
+python -m rooki.vision --samples data/piece_samples.json --auto-play --play-as top
 ```
 
-Omit `--twitch` if Twitch is not configured. Add `--voice-model models\\vosk-model-small-en-us-0.15`
-to explicitly enable the Vosk microphone listener.
+Complete one-time board selection and theme calibration as described in the README before enabling auto-play. The top seat is Rooki by default when the human is at the bottom. Press `P` to pause, `U` to resume, `T` to re-sync, and `Q` to quit. Use only practice/analysis boards where automation is permitted; never automate rated human games.
+
+The older optional Lichess adapter remains available separately with `python -m rooki.lichess_bot --overlay`. Omit `--twitch` if Twitch is not configured. Add `--voice-model models\\vosk-model-small-en-us-0.15` to explicitly enable the Vosk microphone listener.
 
 ## Secret handling
 
