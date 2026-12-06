@@ -4,6 +4,7 @@ import unittest
 
 import chess
 
+from rooki.autonomous import AutonomousPlayer
 from rooki.lichess_bot import (
     LichessAPI, LichessAPIError, LichessBotAdapter,
     board_from_lichess_state, game_from_full_event,
@@ -39,6 +40,14 @@ class FakeOpener:
     def __call__(self, request, timeout=30):
         self.requests.append((request, timeout))
         return self.responses.pop(0)
+
+
+class FixedBrain:
+    def __init__(self, uci):
+        self.uci = uci
+
+    def choose_move(self, board):
+        return chess.Move.from_uci(self.uci)
 
 
 class LichessBotTests(unittest.TestCase):
@@ -128,9 +137,7 @@ class LichessBotTests(unittest.TestCase):
         api = FakeGameAPI()
         adapter = LichessBotAdapter(
             api, allow_users={"opponent"},
-            player=__import__("rooki.autonomous", fromlist=["AutonomousPlayer"]).AutonomousPlayer(
-                FixedBrain("e2e4")
-            ),
+            player=AutonomousPlayer(FixedBrain("e2e4")),
             on_message=lambda _message: None,
         )
         adapter.run_game("real-game-id", "rooki")
