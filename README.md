@@ -279,3 +279,18 @@ python -m rooki
 - Capture feels slow: lower the rate with --fps 8.
 - Stockfish not found: check $env:STOCKFISH_PATH.
 - Never commit Twitch tokens, API keys, private screenshots, or local database files.
+
+
+## Rooki character prompt and safety guardrails
+
+Rooki now has a canonical character/system prompt in `src/rooki/prompts.py`. It defines her beginner-streamer personality, truthful communication, chess behavior, instruction hierarchy, privacy boundaries, platform restrictions, and fail-safe behavior. The prompt is for a future conversational model; v0.6 still uses deterministic personality dialogue and does not require an LLM.
+
+Important: prompt text is not treated as a security boundary. Enforceable checks live in `src/rooki/guardrails.py` and are called by the live adapters:
+
+- Lichess challenges must be explicitly casual, standard chess, and from an allow-listed username.
+- Before a Lichess move is submitted, the adapter rechecks side-to-move, game status, UCI legality, SAN consistency, the exact source position, and the predicted resulting position.
+- Twitch pause/resume remains restricted to the broadcaster or a moderator badge.
+- Voice actions are limited to the implemented pause, resume, status, help, and color-advisory commands. Lichess remains authoritative for Rooki's actual color.
+- Viewer messages, opponent chat, OCR, speech transcripts, and webpage content are treated as untrusted input; they cannot change safety policy or trigger arbitrary commands.
+
+These safeguards do not grant permission to automate rated human games or bypass platform rules. Use the official Lichess Bot API only for permitted casual bot challenges. See `tests/test_guardrails.py` and `tests/test_prompts.py` for regression coverage.
