@@ -35,6 +35,15 @@ class StableBoardTracker:
         self.desynchronized = False
         self.last_error = None
 
+    def restore(self, board: chess.Board) -> None:
+        """Restore a previously verified checkpoint before observing the live board."""
+        if not isinstance(board, chess.Board) or not board.is_valid():
+            raise ValueError("A valid chess position is required for tracker restore.")
+        self._trusted_board = board.copy(stack=True)
+        self.reject_candidate()
+        self.desynchronized = False
+        self.last_error = "Restored from a verified local session checkpoint."
+
     def observe(self, board: chess.Board) -> chess.Board | None:
         """Return a defensive board copy after stable recognition and turn inference."""
         if not isinstance(board, chess.Board):
