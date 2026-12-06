@@ -9,7 +9,6 @@ import argparse
 from dataclasses import dataclass
 import json
 import os
-import re
 import sys
 from typing import Callable, Iterator
 from urllib.error import HTTPError, URLError
@@ -102,6 +101,10 @@ class LichessAPI:
 
     def account(self) -> dict:
         return self.request_json("GET", "/api/account")
+
+    def upgrade_account_to_bot(self) -> dict:
+        """Upgrade a fresh Lichess account to a Bot account (irreversible)."""
+        return self.request_json("POST", "/api/bot/account/upgrade", {})
 
     def accept_challenge(self, challenge_id: str) -> dict:
         return self.request_json("POST", f"/api/challenge/{quote(challenge_id, safe='')}/accept", {})
@@ -251,8 +254,18 @@ class LichessBotAdapter:
                 self.on_message(f"Declined challenge {challenge_id} (not allow-listed or not eligible).")
                 continue
             self.api.accept_challenge(challenge_id)
-            self.on_message(f"Accepted casual challenge from {challenger}.")
-            self.run_game(challenge_id, username)
+            self.on_message(f"Accepted casual challenge from {challenger}; waiting for its gameStart event.")
+            # The challenge ID is not assumed to be the resulting game ID.
+            for game_event in self.api.stream_events():
+                if game_event.get("type") != "gameStart":
+                    continue
+                game_info = game_event.get("game") or {}
+                game_id = game_info.get("id")
+                if not game_id:
+                    continue
+                self.on_message(f"Game {game_id} started. Rooki is joining!")
+                self.run_game(game_id, username)
+                break
 
 
 def game_from_lichess_state_event(event: dict, username: str) -> LichessGame:
@@ -266,12 +279,19 @@ def main() -> None:
                         help="Lichess username allowed to challenge Rooki (repeatable).")
     parser.add_argument("--token-env", default="LICHESS_BOT_TOKEN",
                         help="Environment variable containing a bot:play token.")
+    parser.add_argument("--upgrade-account", action="store_true",
+                        help="Upgrade this fresh Lichess account to a Bot account, then exit.")
     args = parser.parse_args()
     token = os.environ.get(args.token_env)
     if not token:
         parser.error(f"Set {args.token_env} to a Lichess bot:play token first.")
     try:
-        LichessBotAdapter(LichessAPI(token), allow_users=set(args.allow_user)).run()
+        api = LichessAPI(token)
+        if args.upgrade_account:
+            api.upgrade_account_to_bot()
+            print("Lichess account upgraded to Bot account.")
+            return
+        LichessBotAdapter(api, allow_users=set(args.allow_user)).run()
     except KeyboardInterrupt:
         print("\nRooki: Okay, I'm taking a break!")
     except (LichessAPIError, ValueError) as exc:
