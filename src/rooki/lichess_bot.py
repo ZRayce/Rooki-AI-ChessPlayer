@@ -21,6 +21,7 @@ from urllib.request import Request, urlopen
 import chess
 
 from .autonomous import AutonomousPlayer, MovePlan
+from .archive import archive_game
 from .personality import RookiPersonality
 
 
@@ -241,6 +242,8 @@ class LichessBotAdapter:
         last_own_move = None
         previous_move_count = 0
         greeted = False
+        white_name = "White"
+        black_name = "Black"
 
         for event in self.api.stream_game(game_id):
             if self._stop.is_set():
@@ -254,6 +257,10 @@ class LichessBotAdapter:
                 game = game_from_lichess_state_event(event, username)
                 initial_fen = event.get("initialFen", "startpos")
                 player_color = game.player_color
+                white_player = event.get("white") or {}
+                black_player = event.get("black") or {}
+                white_name = white_player.get("name") or white_player.get("id") or "White"
+                black_name = black_player.get("name") or black_player.get("id") or "Black"
                 state = event.get("state") or {}
                 if not greeted:
                     self._say(self.personality.game_start())
@@ -266,14 +273,23 @@ class LichessBotAdapter:
                 continue
 
             status = state.get("status", "started")
-            if status != "started" or player_color is None:
-                if status != "started":
-                    self._say(self.personality.game_end(status))
-                    return
+            if player_color is None:
                 continue
 
             move_list = state.get("moves", "").split()
             board = board_from_lichess_state(initial_fen, state.get("moves", ""))
+            if status != "started":
+                try:
+                    archived = archive_game(
+                        board, state, white_name=white_name, black_name=black_name
+                    )
+                    self._say(self.personality.game_end(status))
+                    self._say(f"Saved game #{archived.game_id} to my notebook.")
+                    for lesson in archived.lessons:
+                        self._say(f"Notebook note: {lesson}")
+                except Exception as exc:
+                    self._say(f"Game ended, but I couldn't save the review: {exc}")
+                return
             if len(move_list) > previous_move_count:
                 latest_uci = move_list[-1]
                 if latest_uci != last_own_move and board.move_stack:
