@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from rooki.diagnostics import run_checks
 
@@ -36,7 +36,7 @@ class DiagnosticsTests(unittest.TestCase):
             engine.write_text("placeholder", encoding="utf-8")
             samples = root / "samples.json"
             samples.write_text("{}", encoding="utf-8")
-            fake_engine = unittest.mock.MagicMock()
+            fake_engine = MagicMock()
             fake_engine.id = {"name": "Stockfish test"}
             with patch("chess.engine.SimpleEngine.popen_uci", return_value=fake_engine) as launch:
                 checks = run_checks(
