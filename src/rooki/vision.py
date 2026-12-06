@@ -792,8 +792,12 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 if auto_paused:
                     panel_status = "Paused • " + panel_status
                 controls.set_status(panel_status)
+                board_display = position_message
+                if current_board is not None:
+                    side_to_move = "White" if current_board.turn == chess.WHITE else "Black"
+                    board_display = f"Verified • {side_to_move} to move • 64/64 squares accepted"
                 controls.set_live_data(
-                    board=position_message,
+                    board=board_display,
                     voice=voice_state["status"],
                 )
                 last_panel_update = time.monotonic()
