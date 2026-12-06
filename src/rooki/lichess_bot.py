@@ -419,7 +419,8 @@ def main() -> None:
     parser.add_argument("--upgrade-account", action="store_true",
                         help="Upgrade this fresh Lichess account to a Bot account, then exit.")
     parser.add_argument("--voice-model", type=Path,
-                        help="Path to an extracted Vosk model folder; enables Hey Rooki and F2 voice commands.")
+                        default=os.environ.get("ROOKI_VOSK_MODEL") or None,
+                        help="Path to an extracted Vosk model folder; defaults to ROOKI_VOSK_MODEL.")
     parser.add_argument("--twitch", action="store_true",
                         help="Connect Twitch EventSub chat using TWITCH_* environment variables.")
     parser.add_argument("--overlay", action="store_true",
