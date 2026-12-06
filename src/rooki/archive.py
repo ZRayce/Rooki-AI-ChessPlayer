@@ -38,7 +38,8 @@ def lichess_result(state: dict, board: chess.Board) -> str:
 
 def archive_game(board: chess.Board, state: dict, *, white_name: str = "White",
                  black_name: str = "Black", memory: RookiMemory | None = None,
-                 reviewer: Callable[[str], list[str]] | None = None) -> ArchiveResult:
+                 reviewer: Callable[[str], list[str]] | None = None,
+                 rooki_color: bool | None = None) -> ArchiveResult:
     """Save the completed game and run coaching only after the game is over."""
     store = memory or RookiMemory()
     result = lichess_result(state, board)
@@ -61,4 +62,18 @@ def archive_game(board: chess.Board, state: dict, *, white_name: str = "White",
             continue
         store.add_lesson(lesson, game_id)
         lessons.append(lesson)
+
+    if rooki_color is not None and result in {"1-0", "0-1"}:
+        rooki_won = (rooki_color == chess.WHITE and result == "1-0") or (
+            rooki_color == chess.BLACK and result == "0-1"
+        )
+        if rooki_won:
+            updated = store.adjust_profile("risk_tolerance", 0.04, 0.65, 1.35)
+            lesson = f"I won this game. I'll keep experimenting a little; my risk setting is {updated:.2f}."
+        else:
+            updated = store.adjust_profile("risk_tolerance", -0.08, 0.65, 1.35)
+            lesson = f"I lost this game. I'll be a little more careful next time; my risk setting is {updated:.2f}."
+        store.add_lesson(lesson, game_id)
+        lessons.append(lesson)
+
     return ArchiveResult(game_id, result, pgn_text, tuple(lessons))
