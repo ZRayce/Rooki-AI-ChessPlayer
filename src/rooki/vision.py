@@ -30,8 +30,8 @@ WINDOW_NAME = "Rooki - live window vision"
 
 
 def _validate_region(x: int, y: int, width: int, height: int) -> BoardRegion:
-    if width < 80 or height < 80:
-        raise ValueError("Selection is too small; select the full chessboard.")
+    if width < 320 or height < 320:
+        raise ValueError("Board is too small for reliable piece recognition; select a board at least 320x320 pixels.")
     if not 0.85 <= width / height <= 1.15:
         raise ValueError("The selected board region should be roughly square.")
     return BoardRegion(x, y, width, height)
