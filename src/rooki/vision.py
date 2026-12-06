@@ -376,6 +376,13 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                         else:
                             auto_paused = False
                             selector.message = "RESUMED from floating controls"
+                    elif command == "flip":
+                        orientation = "black-bottom" if orientation == "white-bottom" else "white-bottom"
+                        selector.orientation = orientation
+                        selector.selected_square = None
+                        selector.legal_targets = []
+                        legal_targets = []
+                        selector.message = f"Orientation set to {orientation}"
                     elif command == "toggle_preview":
                         preview_visible = not preview_visible
                         cv2.setWindowProperty(
@@ -618,6 +625,8 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
 
             if controls is not None and time.monotonic() - last_panel_update >= 0.5:
                 panel_status = position_message if current_board is not None else selector.message
+                if selector.selected_square and legal_targets:
+                    panel_status = "Legal from " + selector.selected_square + ": " + ", ".join(legal_targets)
                 if auto_paused:
                     panel_status = "Paused • " + panel_status
                 controls.set_status(panel_status)
