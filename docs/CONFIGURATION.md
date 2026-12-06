@@ -1,6 +1,6 @@
 # Rooki configuration
 
-Rooki can read optional local settings from a `.env` file in the project root.
+Rooki reads optional local settings from a `.env` file in the project root.
 No extra package is required.
 
 ## First-time setup (Windows PowerShell)
@@ -21,7 +21,41 @@ Fill in only the integrations you intend to use:
 
 The application reads the file when its entry point starts. Existing PowerShell environment
 variables take precedence over values in `.env`, so temporary overrides remain possible.
-The loader does not execute shell syntax or expand variables.
+
+## Cute local streamer voice (zero TTS API cost)
+
+Rooki's speech output uses `pyttsx3` and voices already installed on Windows. It does **not**
+send text or audio to a cloud TTS provider and has no per-character fee. By default it tries
+common feminine Windows voices (for example Microsoft Zira or Jenny), then falls back to the
+system's first installed voice if none is available.
+
+In `.env`:
+
+```dotenv
+ROOKI_TTS_VOICE=
+ROOKI_TTS_RATE=188
+ROOKI_TTS_VOLUME=0.95
+```
+
+Leave the voice blank for automatic selection, or set it to part of an installed voice name/ID.
+For example, use `ROOKI_TTS_VOICE=Zira` if that voice is installed. A more natural/cute voice
+depends on which Windows voices are installed; Rooki cannot create a new high-quality voice from
+a missing system voice without adding a separate voice model/service. Rate and volume can be
+adjusted locally.
+
+Install voice support with `pip install -e ".[voice]"`. Vosk speech recognition is also local.
+
+## LLM cost and temperature
+
+The current v1.0 personality lines are deterministic Python dialogue: **there is no LLM API call**
+for routine speech, move reactions, or chat prompts. Lichess and Twitch still use their own APIs
+for game/chat connectivity, but those are not text-generation calls.
+
+Future conversational-model integration is opt-in (`ROOKI_LLM_ENABLED=false` by default).
+The conservative starting temperature is `0.85` for playful but reasonably coherent replies,
+with a 120-token output cap. These are configuration defaults only; no LLM provider is called
+until a future model adapter is explicitly implemented and enabled. Temperature controls
+randomness, not voice pitch or TTS sound.
 
 ## Launch
 
@@ -30,7 +64,7 @@ python -m rooki.diagnostics
 python -m rooki.lichess_bot --allow-user YOUR_CHALLENGER_USERNAME --overlay --twitch
 ```
 
-Omit `--twitch` if Twitch is not configured. Add `--voice-model models\vosk-model-small-en-us-0.15`
+Omit `--twitch` if Twitch is not configured. Add `--voice-model models\\vosk-model-small-en-us-0.15`
 to explicitly enable the Vosk microphone listener.
 
 ## Secret handling
