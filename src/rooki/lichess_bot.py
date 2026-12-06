@@ -241,31 +241,34 @@ class LichessBotAdapter:
             raise ValueError("No challenge allow-list configured. Add --allow-user USER before running.")
 
         self.on_message("Waiting for casual standard challenges from approved users...")
+        pending_challenger = None
         for event in self.api.stream_events():
-            if event.get("type") != "challenge":
-                continue
-            challenge = event.get("challenge") or {}
-            challenge_id = challenge.get("id")
-            challenger = (challenge.get("challenger") or {}).get("id", "").casefold()
-            if not challenge_id:
-                continue
-            if challenger not in self.allow_users or not self._casual_standard_challenge(challenge):
-                self.api.decline_challenge(challenge_id)
-                self.on_message(f"Declined challenge {challenge_id} (not allow-listed or not eligible).")
-                continue
-            self.api.accept_challenge(challenge_id)
-            self.on_message(f"Accepted casual challenge from {challenger}; waiting for its gameStart event.")
-            # The challenge ID is not assumed to be the resulting game ID.
-            for game_event in self.api.stream_events():
-                if game_event.get("type") != "gameStart":
+            kind = event.get("type")
+            if kind == "challenge":
+                challenge = event.get("challenge") or {}
+                challenge_id = challenge.get("id")
+                challenger = (challenge.get("challenger") or {}).get("id", "").casefold()
+                if not challenge_id:
                     continue
-                game_info = game_event.get("game") or {}
+                if challenger not in self.allow_users or not self._casual_standard_challenge(challenge):
+                    self.api.decline_challenge(challenge_id)
+                    self.on_message(f"Declined challenge {challenge_id} (not allow-listed or not eligible).")
+                    continue
+                self.api.accept_challenge(challenge_id)
+                pending_challenger = challenger
+                self.on_message(f"Accepted casual challenge from {challenger}; waiting for its gameStart event.")
+            elif kind == "gameStart" and pending_challenger:
+                game_info = event.get("game") or {}
                 game_id = game_info.get("id")
-                if not game_id:
+                opponent = (game_info.get("opponent") or {}).get("id", "").casefold()
+                variant = (game_info.get("variant") or {}).get("key")
+                if (not game_id or opponent != pending_challenger
+                        or game_info.get("rated") is not False or variant != "standard"
+                        or game_info.get("speed") == "ultraBullet"):
                     continue
+                pending_challenger = None
                 self.on_message(f"Game {game_id} started. Rooki is joining!")
                 self.run_game(game_id, username)
-                break
 
 
 def game_from_lichess_state_event(event: dict, username: str) -> LichessGame:
