@@ -8,9 +8,9 @@ import re
 
 
 _SECRET_PATTERNS = (
-    re.compile(r"(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]+"),
-    re.compile(r"(?i)((?:access[_-]?token|client[_-]?secret|api[_-]?key)=)[^&\\s]+"),
-    re.compile(r"(?i)((?:LICHESS_BOT_TOKEN|TWITCH_ACCESS_TOKEN)\\s*[:=]\\s*)[^\\s,;]+"),
+    re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+"),
+    re.compile(r"(?i)((?:access[_-]?token|client[_-]?secret|api[_-]?key)=)[^&\s]+"),
+    re.compile(r"(?i)((?:LICHESS_BOT_TOKEN|TWITCH_ACCESS_TOKEN)\s*[:=]\s*)[^\s,;]+"),
 )
 
 
@@ -23,7 +23,7 @@ class SecretRedactionFilter(logging.Filter):
         except Exception:
             message = str(record.msg)
         for pattern in _SECRET_PATTERNS:
-            message = pattern.sub(r"\\1[REDACTED]", message)
+            message = pattern.sub(r"\1[REDACTED]", message)
         record.msg = message
         record.args = ()
         return True
@@ -43,10 +43,9 @@ def configure_logging(log_dir: str | Path = "logs", *,
             "%(asctime)s %(levelname)s %(name)s: %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S",
         )
-        redactor = SecretRedactionFilter()
         console = logging.StreamHandler()
         console.setFormatter(formatter)
-        console.addFilter(redactor)
+        console.addFilter(SecretRedactionFilter())
         console._rooki_handler = True  # type: ignore[attr-defined]
 
         file_handler = RotatingFileHandler(
