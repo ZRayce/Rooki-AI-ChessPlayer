@@ -19,7 +19,7 @@ from .legal_moves import board_from_recognition, legal_destinations
 from .board_tracking import StableBoardTracker
 from .screen_player import color_for_seat, plan_screen_move
 from .autonomous import position_key
-from .recovery import SessionCheckpoint, SessionWatchdog
+from .recovery import ReconnectBackoff, SessionCheckpoint, SessionWatchdog
 
 import cv2
 import numpy as np
@@ -348,7 +348,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 auto_paused = True
                 expected_position_key = None
                 selector.message = "MOVE VERIFICATION TIMED OUT - controls paused; inspect board and press T to re-sync"
-            if watchdog.stale() and (enable_mouse or auto_play):
+            if frame is not None and watchdog.stale() and (enable_mouse or auto_play):
                 if selector.mouse_armed or not auto_paused:
                     selector.mouse_armed = False
                     auto_paused = True
@@ -405,7 +405,12 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             if not checkpoint_checked:
                                 checkpoint_checked = True
                                 if (restored_checkpoint is not None
-                                        and restored_checkpoint.board.board_fen() == stable_board.board_fen()):
+                                        and restored_checkpoint.board.board_fen() == stable_board.board_fen()
+                                        and restored_checkpoint.board.turn == (
+                                            __import__("chess").WHITE if turn == "white"
+                                            else __import__("chess").BLACK
+                                        )
+                                        and restored_checkpoint.metadata.get("window_title") == selected_title):
                                     board_tracker.restore(restored_checkpoint.board)
                                     stable_board = board_tracker.board
                                     current_board = stable_board
@@ -413,7 +418,10 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                                     selector.message = "RESTORED last verified session history from local checkpoint"
                                     print("Restored matching session history, side to move and castling rights.")
                                 elif restored_checkpoint is not None:
-                                    print("Saved checkpoint does not match the visible board; starting a fresh tracked position.")
+                                    print(
+                                        "Saved checkpoint does not match the visible board, requested turn, "
+                                        "or selected window; starting a fresh tracked position."
+                                    )
                             turn = "white" if stable_board.turn == chess.WHITE else "black"
                             if checkpoint_path is not None:
                                 key = position_key(stable_board)
@@ -597,6 +605,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
             control.wait()
         cv2.destroyAllWindows()
 
+    closed_by_capture = capture_closed.is_set()
     if selector.region:
         r = selector.region
         print(f"Selected board (window-relative): left={r.left}, top={r.top}, "
@@ -604,6 +613,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
         print("Window capture, board recognition, legal moves, and guarded mouse control are ready.")
     else:
         print("No board region selected.")
+    return closed_by_capture
 
 
 def main() -> None:
@@ -625,15 +635,43 @@ def main() -> None:
                         help="Disable crash-recovery checkpoint writes.")
     parser.add_argument("--checkpoint", type=Path, default=Path("data/rooki_session.json"),
                         help="Path for the local session checkpoint.")
+    parser.add_argument("--reconnect", action="store_true",
+                        help="Reconnect capture after the selected window closes or capture errors occur.")
     parser.add_argument("--no-auto-detect", action="store_true",
                         help="Disable automatic board localization and select the board manually.")
     parser.add_argument("--play-as", choices=("top", "bottom", "white", "black"), default="top",
                         help="Rooki's seat/color; top is the default because the human is usually bottom.")
     args = parser.parse_args()
-    run_live_preview(args.fps, args.screenshot, args.window_title, args.samples,
-                     args.turn, args.enable_mouse, args.auto_play, args.play_as,
-                     not args.no_auto_detect,
-                     None if args.no_checkpoint else args.checkpoint)
+    if args.reconnect and not args.window_title:
+        parser.error("--reconnect requires --window-title so recovery can select the same window unattended.")
+
+    def run_once() -> bool:
+        return run_live_preview(
+            args.fps, args.screenshot, args.window_title, args.samples,
+            args.turn, args.enable_mouse, args.auto_play, args.play_as,
+            not args.no_auto_detect,
+            None if args.no_checkpoint else args.checkpoint,
+        )
+
+    if not args.reconnect:
+        run_once()
+        return
+
+    backoff = ReconnectBackoff()
+    while True:
+        try:
+            disconnected = run_once()
+            if not disconnected:
+                break
+            backoff.reset()
+        except KeyboardInterrupt:
+            print("Reconnect supervisor stopped by user.")
+            break
+        except Exception as exc:
+            print(f"Capture session interrupted: {exc}")
+        delay = backoff.next_delay()
+        print(f"Retrying capture in {delay:.0f}s. Press Ctrl+C to stop.")
+        time.sleep(delay)
 
 
 if __name__ == "__main__":
