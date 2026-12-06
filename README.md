@@ -1,4 +1,4 @@
-# Rooki.exe — v1.1 screen-first autonomous chess player
+# Rooki.exe — v1.2 screen-first autonomous chess streamer
 
 > Every move is a lesson. Every loss is a level up.
 
@@ -18,7 +18,7 @@ persistent memory, and a local OBS overlay.
    ```
 
 2. Run `python -m rooki.diagnostics` and make sure the Windows capture and mouse dependencies are available.
-3. Start screen vision with `python -m rooki.vision`, choose your browser window, and drag a rectangle around the full 8x8 board.
+3. Start screen vision with `python -m rooki.vision` and choose your browser window. Rooki now attempts conservative automatic board detection; drag a rectangle manually if it cannot find the board or needs correction.
 4. Press **S** to save a board screenshot. On exit, note the printed board left/top/size values.
 5. Calibrate the visible board theme with the screenshot coordinates:
 
@@ -40,7 +40,7 @@ persistent memory, and a local OBS overlay.
    `--play-as bottom`, `--play-as white` or `--play-as black` to change her side.
    Press **P** to pause, **U** to resume, **T** to reset/re-sync, and **Q** to quit.
    The first observed position defaults to White to move; use `--turn black` if
-   the board is already at a position where Black is to move.
+   the board is already at a position where Black is to move. Use `--no-auto-detect`\n   to disable automatic localization. Repeat `--samples` to combine multiple theme profiles,\n   for example `--samples data/theme-a.json --samples data/theme-b.json`.\n   Rooki checkpoints the recognized practice position to `data/rooki_session.json`;\n   stale screen capture pauses mouse/auto-play controls. Promotion selection sends the\n   corresponding q/r/b/n key and still requires visual move verification.
 
 ## v1.0 voice, personality and memory
 
@@ -59,7 +59,7 @@ See [configuration](docs/CONFIGURATION.md) for voice and cost details.
 
 Rooki's primary play path is screen vision and local mouse control; no Lichess or Chess.com API is required. Use only local practice/analysis boards or environments where automation is explicitly permitted. Never automate rated human games or bypass platform protections.
 
-## What v1.0 improves
+## v1.2 reliability and strategy upgrades\n\n- Automatic board localization looks for a large, near-square board boundary and keeps manual drag selection as a fallback. It is conservative and may need manual correction on unusual layouts.\n- Multiple calibration JSON profiles can be combined with repeated `--samples` flags to cover more than one piece set/theme. Add labelled examples for each theme; this is not universal zero-shot recognition.\n- The autonomous player now defaults to a bounded alpha-beta strategy with material, piece activity, pawn advancement, king safety and tactical lookahead. Stockfish remains the stronger post-game coach.\n- Board tracking can recover a unique two-ply missed transition; ambiguous or longer gaps still stop for manual re-sync.\n- Promotion moves use the matching q/r/b/n keyboard input after the drag. This depends on the chess UI accepting keyboard promotion; the board verifier remains authoritative and pauses if the resulting position cannot be confirmed.\n- Session checkpoints are atomically saved locally and validated by replaying legal move history. A stale-frame watchdog pauses controls rather than continuing blindly.\n- Run `python -m rooki.stream_smoke` for an offline chess → personality → OBS overlay → checkpoint smoke test. This does not contact Twitch or any chess website.\n\n## What v1.0 improves
 
 - Adds a searchable local notebook for preferences, facts and memorable moments, with additive SQLite migration so existing game archives survive.
 - Rooki now has playful creator-style reactions, chat prompts, a training-arc voice and a memory recap.
@@ -77,7 +77,7 @@ Rooki stores her notebook in `data/rooki_memory.sqlite3` on your PC. It is not u
 
 - **Screen-first play:** reads the selected browser window, recognizes a calibrated board theme, validates legal moves, and uses guarded mouse drags. It is the primary route; no chess-site API is involved.
 - **Lichess:** the old official Bot API adapter remains optional, but is no longer the primary gameplay path.
-- **Browser vision:** captures a selected browser window and reads a calibrated board theme; intended for local practice and analysis boards where automation is permitted. Board detection remains theme-dependent and refuses uncertain positions.
+- **Browser vision:** captures a selected browser window and reads a calibrated board theme; intended for local practice and analysis boards where automation is permitted. Automatic board localization is conservative; piece recognition still requires labelled calibration profiles and refuses uncertain positions.
 - **Chess.com:** use vision only on practice/analysis boards where automation is permitted. Do not automate rated human games or bypass site protections.
 
 ## Twitch chat integration
