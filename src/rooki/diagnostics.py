@@ -53,12 +53,32 @@ def run_checks(*, voice_model: str | Path | None = None,
     engine = stockfish_path or os.environ.get("STOCKFISH_PATH")
     if engine:
         engine_path = Path(engine).expanduser()
-        valid = engine_path.is_file()
-        checks.append(Check(
-            "Stockfish",
-            "OK" if valid else "WARN",
-            "executable found" if valid else "configured path does not exist",
-        ))
+        if not engine_path.is_file():
+            checks.append(Check("Stockfish", "WARN", "configured path does not exist"))
+        else:
+            engine_process = None
+            try:
+                import chess.engine
+
+                engine_process = chess.engine.SimpleEngine.popen_uci(
+                    str(engine_path), timeout=5.0
+                )
+                engine_process.ping()
+                engine_name = engine_process.id.get("name", "UCI engine")
+                checks.append(Check(
+                    "Stockfish", "OK", f"UCI handshake passed ({engine_name})"
+                ))
+            except Exception as exc:
+                checks.append(Check(
+                    "Stockfish", "WARN",
+                    f"executable found but UCI startup failed ({type(exc).__name__})",
+                ))
+            finally:
+                if engine_process is not None:
+                    try:
+                        engine_process.quit()
+                    except Exception:
+                        pass
     else:
         checks.append(Check("Stockfish", "OPTIONAL", "not configured; post-game engine review unavailable"))
 
