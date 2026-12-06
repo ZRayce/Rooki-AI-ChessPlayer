@@ -52,3 +52,13 @@ def test_start_position_bootstrap_rejects_missing_squares():
         create_start_position_profile([
             ("a1", np.zeros((48, 48, 3), dtype=np.uint8))
         ])
+
+
+def test_live_data_updates_are_thread_safe_and_ignore_unknown_fields():
+    controls = FloatingControls()
+    controls.set_live_data(board="Verified", detected="Nf3", voice="Listening")
+    controls.set_live_data(not_a_field="ignored")
+    assert controls._live["board"] == "Verified"
+    assert controls._live["detected"] == "Nf3"
+    assert controls._live["voice"] == "Listening"
+    assert "not_a_field" not in controls._live
