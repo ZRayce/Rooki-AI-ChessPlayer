@@ -45,6 +45,10 @@ class WindowMouseController:
         return origin.x, origin.y, width, height
 
     def frame_to_screen(self, x: float, y: float) -> tuple[int, int]:
+        # Reject stale/out-of-window coordinates rather than clicking elsewhere
+        # on the desktop if the capture size or selected board rectangle changed.
+        if not (0 <= x < self.frame_width and 0 <= y < self.frame_height):
+            raise ValueError("Captured-frame coordinate is outside the target window.")
         origin_x, origin_y, client_w, client_h = self._client_metrics()
         sx = origin_x + round(x * client_w / self.frame_width)
         sy = origin_y + round(y * client_h / self.frame_height)
