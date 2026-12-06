@@ -346,18 +346,18 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             turn = "white" if stable_board.turn == chess.WHITE else "black"
                             legal_targets = legal_destinations(stable_board, selector.selected_square) if selector.selected_square else []
                             selector.legal_targets = legal_targets
-                            if expected_board_fen is not None and time.monotonic() >= expected_verify_after:
-                                if stable_board.board_fen() == expected_board_fen:
+                            if expected_position_key is not None and time.monotonic() >= expected_verify_after:
+                                if position_key(stable_board) == expected_position_key:
                                     position_message = "MOVE VERIFIED - stable board matches expected position"
                                     selector.message = position_message
-                                    expected_board_fen = None
+                                    expected_position_key = None
                                 else:
                                     position_message = "MOVE NOT VERIFIED - stable board differs; mouse disarmed"
                                     selector.message = position_message
                                     selector.mouse_armed = False
                                     if auto_play:
                                         auto_paused = True
-                                    expected_board_fen = None
+                                    expected_position_key = None
                             else:
                                 position_message = f"Stable position | {len(symbols)} confident squares"
                     except ValueError as exc:
@@ -370,7 +370,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                     last_recognition = time.monotonic()
 
                 # Autonomous screen player: decisions use only the locally recognized board.
-                if (auto_play and not auto_paused and expected_board_fen is None
+                if (auto_play and not auto_paused and expected_position_key is None
                         and current_board is not None and selector.region is not None
                         and not current_board.is_game_over()):
                     try:
@@ -397,7 +397,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             )
                             expected = current_board.copy()
                             expected.push(move)
-                            expected_board_fen = expected.board_fen()
+                            expected_position_key = position_key(expected)
                             expected_verify_after = time.monotonic() + 1.25
                             current_board = None
                             latest_predictions = None
@@ -438,7 +438,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                             )
                             expected = current_board.copy()
                             expected.push(move)
-                            expected_board_fen = expected.board_fen()
+                            expected_position_key = position_key(expected)
                             expected_verify_after = time.monotonic() + 1.25
                             turn = "black" if turn == "white" else "white"
                             current_board = None
@@ -484,7 +484,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 selector.legal_targets = []
                 selector.message = f"Manual re-sync: assuming {turn} to move; press T again to toggle"
             elif key == ord("m") and enable_mouse:
-                if expected_board_fen is not None:
+                if expected_position_key is not None:
                     selector.mouse_armed = False
                     selector.message = "Waiting for the previous move to be verified"
                 else:
@@ -496,7 +496,7 @@ def run_live_preview(fps: int = 12, screenshot: Path | None = None,
                 auto_paused = True
                 selector.message = "PAUSED - auto-play and mouse disarmed"
             elif key == ord("u") and auto_play:
-                if board_tracker.desynchronized or expected_board_fen is not None:
+                if board_tracker.desynchronized or expected_position_key is not None:
                     selector.message = "Cannot resume: resolve board sync / move verification first"
                 else:
                     auto_paused = False
