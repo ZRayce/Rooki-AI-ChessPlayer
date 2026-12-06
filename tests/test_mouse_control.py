@@ -30,6 +30,13 @@ class MouseControlTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             controller.execute_uci(chess.Board(), "not-a-move", None)
 
+    def test_frame_mapping_rejects_coordinates_outside_capture(self):
+        controller = object.__new__(WindowMouseController)
+        controller.frame_width = 800
+        controller.frame_height = 600
+        with self.assertRaisesRegex(ValueError, "outside"):
+            controller.frame_to_screen(800, 200)
+
 
 if __name__ == "__main__":
     unittest.main()
