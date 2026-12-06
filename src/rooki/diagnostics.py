@@ -112,6 +112,9 @@ def run_checks(*, voice_model: str | Path | None = None,
 
 
 def main() -> None:
+    from .config import load_env_file
+
+    load_env_file()
     parser = argparse.ArgumentParser(description="Check local Rooki dependencies and integration setup.")
     parser.add_argument("--voice-model", help="Optional path to an extracted Vosk model folder.")
     parser.add_argument("--piece-samples", default="data/piece_samples.json")
