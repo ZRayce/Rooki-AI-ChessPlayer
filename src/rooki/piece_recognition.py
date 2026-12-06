@@ -86,6 +86,14 @@ class PieceRecognizer:
         return frozenset(label for label, _vector in self.samples)
 
     @property
+    def sample_counts(self) -> dict[str, int]:
+        """Number of calibration examples available for each board symbol."""
+        counts = {label: 0 for label in sorted(REQUIRED_LABELS)}
+        for label, _vector in self.samples:
+            counts[label] += 1
+        return counts
+
+    @property
     def missing_labels(self) -> frozenset[str]:
         """Required piece/empty labels absent from the calibration data."""
         return REQUIRED_LABELS - self.labels
