@@ -9,10 +9,13 @@ from rooki.stream_overlay import OverlayState, create_overlay_server
 class OverlayTests(unittest.TestCase):
     def test_state_updates_are_bounded_and_snapshotted(self):
         state = OverlayState()
-        state.update(status="Playing", message="Rooki played e4")
+        state.update(status="Playing", message="Rooki played e4", mood="excited")
         snapshot = state.snapshot()
         self.assertEqual(snapshot["status"], "Playing")
         self.assertEqual(snapshot["message"], "Rooki played e4")
+        self.assertEqual(snapshot["mood"], "excited")
+        state.update(mood="not-a-mood")
+        self.assertEqual(state.snapshot()["mood"], "happy")
         state.update(message="x" * 500)
         self.assertEqual(len(state.snapshot()["message"]), 300)
 
@@ -25,7 +28,9 @@ class OverlayTests(unittest.TestCase):
         try:
             port = server.server_address[1]
             with urlopen(f"http://127.0.0.1:{port}/overlay", timeout=2) as response:
-                self.assertIn("ROOKI.exe", response.read().decode("utf-8"))
+                html = response.read().decode("utf-8")
+                self.assertIn("ROOKI.exe", html)
+                self.assertIn("const faces=", html)
             with urlopen(f"http://127.0.0.1:{port}/state", timeout=2) as response:
                 payload = json.loads(response.read().decode("utf-8"))
             self.assertEqual(payload["status"], "Waiting")
