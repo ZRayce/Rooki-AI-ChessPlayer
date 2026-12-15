@@ -38,10 +38,10 @@ class RookiSettings:
     samples_paths: list[str] = field(default_factory=list)
     voice_enabled: bool = True
     voice_listen: bool = False
-    tts_voice: str = "en-US-AnaNeural"
-    tts_rate: int = 188
+    tts_voice: str = "en-US-AvaMultilingualNeural"
+    tts_rate: int = 185
     tts_volume: float = 0.95
-    tts_pitch_semitones: float = 2.8
+    tts_pitch_semitones: float = 0.0
     mic_device: str = ""
     obs_overlay_enabled: bool = False
     obs_overlay_port: int = 8765

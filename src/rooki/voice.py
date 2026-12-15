@@ -1,12 +1,14 @@
-"""Offline wake-word, push-to-talk, echo-guarded listening, and cute anime-girl VTuber TTS.
+"""Offline wake-word, push-to-talk, echo-guarded listening, and expressive human VTuber TTS.
 
-Two-tier girl voice engine:
-1. Neural VTuber Girl Voices (`edge-tts`, optional free Microsoft Neural voices such as
-   `en-US-AnaNeural` [cute anime girl] and `en-GB-MaisieNeural` [playful British girl])
-   played natively on Windows via WinMM MCI with instant interruption.
-2. 100% Offline Cute Pitch-Tuned Local Voice (`pyttsx3` -> WAV -> NumPy pitch/formant
-   lift +2.8 semitones -> `sounddevice` / `winsound`), so Rooki sounds noticeably
-   brighter, younger, and more feminine even completely offline!
+Multi-tier expressive human voice engine:
+1. Optional Local/Hosted Human TTS API (`ROOKI_TTS_API_URL`, e.g. Kokoro-FastAPI / OpenAI TTS)
+   or Azure Neural SSML (`ROOKI_AZURE_SPEECH_KEY`) with native `<mstts:express-as>` emotions.
+2. Free Expressive Neural Human Voices (`edge-tts`: `en-US-AvaMultilingualNeural`,
+   `en-US-AriaNeural`, `en-US-EmmaMultilingualNeural`, `en-US-JennyNeural`, `en-GB-SoniaNeural`)
+   with clause-by-clause human emotional prosody (rate, pitch, volume, natural breath pauses)
+   and real-time RMS lip-sync.
+3. 100% Offline Warm Human Local Voice (`pyttsx3` -> WAV -> warm chest-presence EQ & clause
+   prosody via `polish_human_voice_pcm`) — natural adult pitch (0.0st default, never squeaky).
 """
 from __future__ import annotations
 
@@ -24,6 +26,8 @@ import tempfile
 import threading
 import time
 from typing import Callable, Iterable, Protocol
+from urllib.parse import urlparse
+from urllib.request import ProxyHandler, Request, build_opener
 import wave
 
 import numpy as np
@@ -34,15 +38,15 @@ from .lipsync import (
     compute_pcm_envelope,
     extract_mp3_activity_envelope,
 )
-
-
-NEURAL_GIRL_VOICES: tuple[tuple[str, str], ...] = (
-    ("en-US-AnaNeural", "Ana Neural — Cute Anime VTuber Girl (Recommended)"),
-    ("en-GB-MaisieNeural", "Maisie Neural — Playful British Girl (Neuro-style)"),
-    ("en-US-AriaNeural", "Aria Neural — Bubbly Streamer Girl (+pitch)"),
-    ("en-US-JennyNeural", "Jenny Neural — Warm Energetic Girl (+pitch)"),
-    ("en-US-MichelleNeural", "Michelle Neural — Sweet Expressive Girl (+pitch)"),
+from .voice_prosody import (
+    HUMAN_NEURAL_VOICES,
+    build_azure_ssml,
+    plan_expressive_clauses,
+    polish_human_voice_pcm,
 )
+
+
+NEURAL_GIRL_VOICES: tuple[tuple[str, str], ...] = HUMAN_NEURAL_VOICES
 
 
 @dataclass(frozen=True)
@@ -405,7 +409,7 @@ class SpeechOutput:
         if not has_edge and pyttsx3_mod is None:
             raise RuntimeError('Install voice support with: pip install -e ".[voice]"')
 
-        self.rate = int(rate if rate is not None else os.getenv("ROOKI_TTS_RATE", "188"))
+        self.rate = int(rate if rate is not None else os.getenv("ROOKI_TTS_RATE", "185"))
         self.volume = max(
             0.0,
             min(1.0, float(volume if volume is not None else os.getenv("ROOKI_TTS_VOLUME", "0.95"))),
@@ -413,12 +417,18 @@ class SpeechOutput:
         raw_pitch = (
             pitch_semitones
             if pitch_semitones is not None
-            else float(os.getenv("ROOKI_TTS_PITCH", "2.8"))
+            else float(os.getenv("ROOKI_TTS_PITCH", "0.0"))
         )
-        self.pitch_semitones = max(-4.0, min(6.0, float(raw_pitch)))
+        self.pitch_semitones = max(-4.0, min(4.0, float(raw_pitch)))
         preferred = (voice if voice is not None else os.getenv("ROOKI_TTS_VOICE", "")).strip()
         self._preferred = preferred
         self._has_edge = has_edge
+        self._tts_api_url = os.getenv("ROOKI_TTS_API_URL", "").strip()
+        self._tts_api_key = os.getenv("ROOKI_TTS_API_KEY", "").strip()
+        self._tts_api_voice = os.getenv("ROOKI_TTS_API_VOICE", "af_heart").strip()
+        self._tts_api_model = os.getenv("ROOKI_TTS_API_MODEL", "kokoro").strip()
+        self._azure_key = os.getenv("ROOKI_AZURE_SPEECH_KEY", "").strip()
+        self._azure_region = os.getenv("ROOKI_AZURE_SPEECH_REGION", "").strip()
         self._queue: queue.Queue[tuple[str, str] | None] = queue.Queue(maxsize=6)
         self._ready = threading.Event()
         self._interrupt_flag = threading.Event()
@@ -438,7 +448,7 @@ class SpeechOutput:
         self._profile_rate_delta_pct = 0
         self._profile_pitch_delta_hz = 0
         self._profile_pitch_delta_st = 0.0
-        self.voice_name = preferred or ("en-US-AnaNeural" if has_edge else "Pitch-Tuned Girl Voice")
+        self.voice_name = preferred or ("en-US-AvaMultilingualNeural" if has_edge else "Natural Expressive Voice")
         self._thread = threading.Thread(
             target=self._worker, args=(pyttsx3_mod, preferred), name="rooki-tts", daemon=True
         )
@@ -542,11 +552,13 @@ class SpeechOutput:
                 pass
 
     def _resolve_neural_voice(self, preferred: str) -> str | None:
-        if not self._has_edge:
+        if not self._has_edge and not (self._azure_key and self._azure_region):
             return None
         clean = preferred.strip()
-        if not clean or clean.lower() in {"auto", "(auto feminine)", "(auto cute girl)", "anime", "girl"}:
-            return "en-US-AnaNeural"
+        if not clean or clean.lower() in {
+            "auto", "(auto feminine)", "(auto cute girl)", "(auto natural woman)", "anime", "girl", "natural",
+        }:
+            return "en-US-AvaMultilingualNeural"
         if "neural" in clean.lower():
             return clean.split(" ", 1)[0]
         for vid, _desc in NEURAL_GIRL_VOICES:
@@ -554,54 +566,50 @@ class SpeechOutput:
                 return vid
         return None
 
-    def _speak_neural(self, text: str, mood: str, neural_voice: str) -> bool:
-        """Try free Microsoft Neural girl voice via edge-tts; returns True if played."""
+    def _play_mp3_with_lipsync(self, mp3_path: Path) -> None:
+        envelope: list[float] = []
+        if self._lipsync_enabled:
+            envelope, _est_dur = extract_mp3_activity_envelope(mp3_path, hz=self._lipsync_hz)
+        _play_mp3_windows(
+            mp3_path,
+            self.volume,
+            self._interrupt_flag,
+            on_tick=(lambda t: self._drive_lipsync_envelope(envelope, t)) if envelope else None,
+            poll_interval=1.0 / float(self._lipsync_hz),
+        )
+
+    def _speak_http_api(self, text: str, mood: str) -> bool:
+        """Optional OpenAI / Kokoro-FastAPI compatible human TTS endpoint."""
+        if not self._tts_api_url:
+            return False
         spoken_text = format_speech_text(text)
         if not spoken_text:
             return False
         try:
-            import edge_tts
-
-            mood_rate_pct = {
-                "excited": 12, "celebrating": 14, "victory": 14,
-                "surprised": 10, "dramatic": 6, "smug": 4, "confident": 5,
-                "heartbreak": -4, "disappointed": -5, "frustrated": 2, "shy": -3,
-            }.get(mood, 6)
-            base_rate_delta = round((self.rate - 188) / 3.0)
-            total_rate = max(-25, min(35, mood_rate_pct + base_rate_delta + self._profile_rate_delta_pct))
-            rate_str = f"{total_rate:+d}%"
-
-            # AnaNeural and MaisieNeural are naturally bright young voices; lift adult voices slightly
-            base_hz = 4 if neural_voice in {"en-US-AnaNeural", "en-GB-MaisieNeural"} else 14
-            mood_hz = {
-                "excited": 6, "celebrating": 8, "victory": 8,
-                "surprised": 10, "heartbreak": -4, "disappointed": -4,
-            }.get(mood, 0)
-            extra_hz = round((self.pitch_semitones - 2.8) * 4.0)
-            pitch_str = f"{max(-20, min(30, base_hz + mood_hz + extra_hz + self._profile_pitch_delta_hz)):+d}Hz"
-
+            body = json.dumps({
+                "model": self._tts_api_model,
+                "voice": self._tts_api_voice,
+                "input": spoken_text,
+                "response_format": "mp3",
+                "speed": max(0.8, min(1.25, self.rate / 185.0)),
+            }).encode("utf-8")
+            headers = {"Content-Type": "application/json"}
+            if self._tts_api_key:
+                headers["Authorization"] = f"Bearer {self._tts_api_key}"
+            req = Request(self._tts_api_url, data=body, headers=headers, method="POST")
+            host = (urlparse(self._tts_api_url).hostname or "").lower()
+            opener = build_opener(ProxyHandler({})) if host in {"127.0.0.1", "localhost", "::1"} else build_opener()
+            with opener.open(req, timeout=8.0) as resp:
+                audio_bytes = resp.read()
+            if len(audio_bytes) < 128 or self._interrupt_flag.is_set():
+                return False
             with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
                 mp3_path = Path(tmp.name)
+                mp3_path.write_bytes(audio_bytes)
             try:
-                async def _synth() -> None:
-                    comm = edge_tts.Communicate(spoken_text, neural_voice, rate=rate_str, pitch=pitch_str)
-                    await comm.save(str(mp3_path))
-
-                asyncio.run(_synth())
-                if self._interrupt_flag.is_set() or not mp3_path.is_file() or mp3_path.stat().st_size < 100:
-                    return False
-                envelope: list[float] = []
-                if self._lipsync_enabled:
-                    envelope, _est_dur = extract_mp3_activity_envelope(mp3_path, hz=self._lipsync_hz)
                 self._set_speaking(True)
                 try:
-                    _play_mp3_windows(
-                        mp3_path,
-                        self.volume,
-                        self._interrupt_flag,
-                        on_tick=(lambda t: self._drive_lipsync_envelope(envelope, t)) if envelope else None,
-                        poll_interval=1.0 / float(self._lipsync_hz),
-                    )
+                    self._play_mp3_with_lipsync(mp3_path)
                 finally:
                     self._set_speaking(False)
                 return True
@@ -613,105 +621,247 @@ class SpeechOutput:
         except Exception:
             return False
 
-    def _speak_local_pitched(self, engine, text: str, mood: str) -> None:
-        """Render local SAPI voice to WAV, pitch-lift into a cute anime-girl tone, and play."""
+    def _speak_azure_ssml(self, text: str, mood: str, neural_voice: str) -> bool:
+        """Optional Azure Neural TTS with true `<mstts:express-as>` human emotional styles."""
+        if not (self._azure_key and self._azure_region):
+            return False
         spoken_text = format_speech_text(text)
-        if not spoken_text:
-            return
-        mood_speed = {
-            "excited": 1.07, "celebrating": 1.09, "victory": 1.09,
-            "dramatic": 0.96, "surprised": 1.04, "heartbreak": 0.90,
-            "disappointed": 0.91, "frustrated": 0.95, "shy": 0.94,
-            "smug": 1.02, "confident": 1.03,
-        }.get(mood, 1.0)
-        mood_pitch = {
-            "excited": 0.5, "celebrating": 0.6, "victory": 0.6,
-            "surprised": 0.7, "heartbreak": -0.4, "disappointed": -0.4,
-        }.get(mood, 0.0)
-        semitones = self.pitch_semitones + mood_pitch + self._profile_pitch_delta_st
-        profile_speed_mult = max(0.75, min(1.25, 1.0 + (self._profile_rate_delta_pct / 100.0)))
-
-        # Synthesize WAV -> optional pitch-lift -> real PCM RMS lip-sync playback!
-        if abs(semitones) >= 0.15 or self._lipsync_enabled:
+        clauses = plan_expressive_clauses(
+            spoken_text,
+            mood,
+            base_rate_wpm=self.rate,
+            base_pitch_st=self.pitch_semitones,
+            profile_rate_delta_pct=self._profile_rate_delta_pct,
+            profile_pitch_delta_hz=self._profile_pitch_delta_hz,
+            profile_pitch_delta_st=self._profile_pitch_delta_st,
+        )
+        if not clauses:
+            return False
+        try:
+            voice_for_ssml = neural_voice if "Neural" in neural_voice else "en-US-AriaNeural"
+            ssml = build_azure_ssml(clauses, voice_for_ssml).encode("utf-8")
+            url = f"https://{self._azure_region}.tts.speech.microsoft.com/cognitiveservices/v1"
+            req = Request(
+                url,
+                data=ssml,
+                headers={
+                    "Ocp-Apim-Subscription-Key": self._azure_key,
+                    "Content-Type": "application/ssml+xml",
+                    "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
+                    "User-Agent": "RookiChessStreamer",
+                },
+                method="POST",
+            )
+            with build_opener().open(req, timeout=8.0) as resp:
+                audio_bytes = resp.read()
+            if len(audio_bytes) < 128 or self._interrupt_flag.is_set():
+                return False
+            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+                mp3_path = Path(tmp.name)
+                mp3_path.write_bytes(audio_bytes)
             try:
-                factor = float(2.0 ** (semitones / 12.0))
-                # Compensate base SAPI rate so final speaking speed stays lively & natural
-                sapi_rate = max(115, min(220, round((self.rate * mood_speed * profile_speed_mult) / factor)))
+                self._set_speaking(True)
+                try:
+                    self._play_mp3_with_lipsync(mp3_path)
+                finally:
+                    self._set_speaking(False)
+                return True
+            finally:
+                try:
+                    mp3_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        except Exception:
+            return False
+
+    def _speak_neural(self, text: str, mood: str, neural_voice: str) -> bool:
+        """Speak with expressive clause-by-clause human prosody via edge-tts (or Azure SSML)."""
+        if self._azure_key and self._azure_region:
+            if self._speak_azure_ssml(text, mood, neural_voice):
+                return True
+        if not self._has_edge:
+            return False
+        spoken_text = format_speech_text(text)
+        clauses = plan_expressive_clauses(
+            spoken_text,
+            mood,
+            base_rate_wpm=self.rate,
+            base_pitch_st=self.pitch_semitones,
+            profile_rate_delta_pct=self._profile_rate_delta_pct,
+            profile_pitch_delta_hz=self._profile_pitch_delta_hz,
+            profile_pitch_delta_st=self._profile_pitch_delta_st,
+        )
+        if not clauses:
+            return False
+        try:
+            import edge_tts
+
+            # Synthesize each expressive clause with its own natural emotion, pitch, rate & breath beat
+            clause_files: list[tuple[Path, int]] = []
+            try:
+                async def _synth_all() -> None:
+                    for cl in clauses:
+                        if self._interrupt_flag.is_set():
+                            return
+                        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+                            p = Path(tmp.name)
+                        comm = edge_tts.Communicate(
+                            cl.text,
+                            neural_voice,
+                            rate=cl.rate_str,
+                            pitch=cl.pitch_str,
+                            volume=cl.volume_str,
+                        )
+                        await comm.save(str(p))
+                        if p.is_file() and p.stat().st_size >= 100:
+                            clause_files.append((p, cl.pause_after_ms))
+                        else:
+                            p.unlink(missing_ok=True)
+
+                asyncio.run(_synth_all())
+                if self._interrupt_flag.is_set() or not clause_files:
+                    return False
+
+                self._set_speaking(True)
+                try:
+                    for idx, (mp3_path, pause_ms) in enumerate(clause_files):
+                        if self._interrupt_flag.is_set():
+                            break
+                        self._play_mp3_with_lipsync(mp3_path)
+                        if pause_ms > 0 and idx < len(clause_files) - 1 and not self._interrupt_flag.is_set():
+                            # Brief natural human breath beat between clauses with closed mouth
+                            self._reset_lipsync()
+                            end_pause = time.monotonic() + (pause_ms / 1000.0)
+                            while time.monotonic() < end_pause and not self._interrupt_flag.is_set():
+                                time.sleep(0.025)
+                finally:
+                    self._set_speaking(False)
+                return True
+            finally:
+                for p, _ms in clause_files:
+                    try:
+                        p.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        except Exception:
+            return False
+
+    def _speak_local_pitched(self, engine, text: str, mood: str) -> None:
+        """Render local SAPI voice clause-by-clause with warm human EQ, natural pitch & breath beats."""
+        spoken_text = format_speech_text(text)
+        clauses = plan_expressive_clauses(
+            spoken_text,
+            mood,
+            base_rate_wpm=self.rate,
+            base_pitch_st=self.pitch_semitones,
+            profile_rate_delta_pct=self._profile_rate_delta_pct,
+            profile_pitch_delta_hz=self._profile_pitch_delta_hz,
+            profile_pitch_delta_st=self._profile_pitch_delta_st,
+        )
+        if not clauses:
+            return
+
+        # Synthesize each clause to WAV -> warm human DSP polish -> stitch with natural breath pauses!
+        try:
+            rendered_chunks: list[np.ndarray] = []
+            out_sr: int | None = None
+            n_ch_ref: int | None = None
+            for cl in clauses:
+                if self._interrupt_flag.is_set():
+                    return
+                factor = float(2.0 ** (cl.pitch_st / 12.0))
+                rate_mult = max(0.72, min(1.30, 1.0 + (cl.rate_pct / 100.0)))
+                sapi_rate = max(125, min(230, round((185.0 * rate_mult) / factor)))
                 engine.setProperty("rate", sapi_rate)
                 with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
                     wav_path = Path(tmp.name)
                 try:
-                    engine.save_to_file(spoken_text, str(wav_path))
+                    engine.save_to_file(cl.text, str(wav_path))
                     engine.runAndWait()
                     if self._interrupt_flag.is_set() or not wav_path.is_file() or wav_path.stat().st_size < 64:
-                        return
+                        continue
                     with wave.open(str(wav_path), "rb") as wf:
                         n_channels = wf.getnchannels()
                         sampwidth = wf.getsampwidth()
                         framerate = wf.getframerate()
                         raw = wf.readframes(wf.getnframes())
                     if sampwidth != 2 or not raw:
-                        raise ValueError("Unsupported WAV sample width")
+                        continue
                     pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
                     if n_channels > 1:
                         pcm = pcm.reshape(-1, n_channels)
-                    shifted, out_sr = pitch_shift_pcm(pcm, framerate, semitones)
-                    shifted = np.clip(shifted * self.volume, -1.0, 1.0)
-                    envelope = (
-                        compute_pcm_envelope(shifted, out_sr, hz=self._lipsync_hz)
-                        if self._lipsync_enabled
-                        else []
-                    )
-                    dur = shifted.shape[0] / float(max(1, out_sr))
-                    step_s = 1.0 / float(self._lipsync_hz)
-
-                    self._set_speaking(True)
-                    try:
-                        try:
-                            import sounddevice as sd
-
-                            sd.play(shifted, out_sr)
-                            started_at = time.monotonic()
-                            end = started_at + dur + 0.04
-                            while time.monotonic() < end and not self._interrupt_flag.is_set():
-                                self._drive_lipsync_envelope(envelope, time.monotonic() - started_at)
-                                time.sleep(step_s)
-                            if self._interrupt_flag.is_set():
-                                sd.stop()
-                        except Exception:
-                            if sys.platform != "win32":
-                                raise
-                            import io
-                            import winsound
-
-                            buf = io.BytesIO()
-                            with wave.open(buf, "wb") as out_wf:
-                                out_wf.setnchannels(1 if shifted.ndim == 1 else shifted.shape[1])
-                                out_wf.setsampwidth(2)
-                                out_wf.setframerate(out_sr)
-                                out_wf.writeframes((shifted * 32767.0).astype(np.int16).tobytes())
-                            wav_bytes = buf.getvalue()
-                            winsound.PlaySound(wav_bytes, winsound.SND_MEMORY | winsound.SND_ASYNC)
-                            started_at = time.monotonic()
-                            end = started_at + dur + 0.04
-                            while time.monotonic() < end and not self._interrupt_flag.is_set():
-                                self._drive_lipsync_envelope(envelope, time.monotonic() - started_at)
-                                time.sleep(step_s)
-                            if self._interrupt_flag.is_set():
-                                winsound.PlaySound(None, winsound.SND_PURGE)
-                    finally:
-                        self._set_speaking(False)
-                    return
+                    polished, sr = polish_human_voice_pcm(pcm, framerate, semitones=cl.pitch_st, warmth=0.24)
+                    vol_mult = self.volume * max(0.75, min(1.15, 1.0 + (cl.volume_pct / 100.0)))
+                    polished = np.clip(polished * vol_mult, -1.0, 1.0)
+                    if out_sr is None:
+                        out_sr = sr
+                        n_ch_ref = 1 if polished.ndim == 1 else polished.shape[1]
+                    rendered_chunks.append(polished)
+                    if cl.pause_after_ms > 0:
+                        pause_samples = max(1, int(round(sr * (cl.pause_after_ms / 1000.0))))
+                        silence = (
+                            np.zeros(pause_samples, dtype=np.float32)
+                            if n_ch_ref == 1
+                            else np.zeros((pause_samples, n_ch_ref), dtype=np.float32)
+                        )
+                        rendered_chunks.append(silence)
                 finally:
                     try:
                         wav_path.unlink(missing_ok=True)
                     except OSError:
                         pass
-            except Exception:
-                pass
+
+            if rendered_chunks and out_sr is not None:
+                combined = np.concatenate(rendered_chunks, axis=0)
+                envelope = (
+                    compute_pcm_envelope(combined, out_sr, hz=self._lipsync_hz)
+                    if self._lipsync_enabled
+                    else []
+                )
+                dur = combined.shape[0] / float(max(1, out_sr))
+                step_s = 1.0 / float(self._lipsync_hz)
+
+                self._set_speaking(True)
+                try:
+                    try:
+                        import sounddevice as sd
+
+                        sd.play(combined, out_sr)
+                        started_at = time.monotonic()
+                        end = started_at + dur + 0.04
+                        while time.monotonic() < end and not self._interrupt_flag.is_set():
+                            self._drive_lipsync_envelope(envelope, time.monotonic() - started_at)
+                            time.sleep(step_s)
+                        if self._interrupt_flag.is_set():
+                            sd.stop()
+                    except Exception:
+                        if sys.platform != "win32":
+                            raise
+                        import io
+                        import winsound
+
+                        buf = io.BytesIO()
+                        with wave.open(buf, "wb") as out_wf:
+                            out_wf.setnchannels(1 if combined.ndim == 1 else combined.shape[1])
+                            out_wf.setsampwidth(2)
+                            out_wf.setframerate(out_sr)
+                            out_wf.writeframes((combined * 32767.0).astype(np.int16).tobytes())
+                        winsound.PlaySound(buf.getvalue(), winsound.SND_MEMORY | winsound.SND_ASYNC)
+                        started_at = time.monotonic()
+                        end = started_at + dur + 0.04
+                        while time.monotonic() < end and not self._interrupt_flag.is_set():
+                            self._drive_lipsync_envelope(envelope, time.monotonic() - started_at)
+                            time.sleep(step_s)
+                        if self._interrupt_flag.is_set():
+                            winsound.PlaySound(None, winsound.SND_PURGE)
+                finally:
+                    self._set_speaking(False)
+                return
+        except Exception:
+            pass
 
         # Direct SAPI fallback
-        engine.setProperty("rate", max(130, min(240, round(self.rate * mood_speed))))
+        engine.setProperty("rate", max(130, min(230, self.rate)))
         self._set_speaking(True)
         try:
             engine.say(spoken_text)
@@ -733,22 +883,18 @@ class SpeechOutput:
                     if selected is not None:
                         engine.setProperty("voice", selected.id)
                     if neural_voice is not None:
-                        self.voice_name = f"{neural_voice} (Neural Girl)"
+                        self.voice_name = f"{neural_voice} (Expressive Human Neural)"
                     else:
                         base_name = getattr(selected, "name", "system default")
-                        self.voice_name = (
-                            f"{base_name} (+{self.pitch_semitones:.1f}st Cute Girl)"
-                            if self.pitch_semitones >= 0.2
-                            else base_name
-                        )
+                        self.voice_name = f"{base_name} (Warm Expressive)"
                     with self._engine_lock:
                         self._engine_ref = engine
                 except Exception as exc:
-                    if neural_voice is None:
+                    if neural_voice is None and not self._tts_api_url:
                         raise exc
-                    self.voice_name = f"{neural_voice} (Neural Girl)"
+                    self.voice_name = f"{neural_voice or self._tts_api_voice} (Expressive Human)"
             elif neural_voice is not None:
-                self.voice_name = f"{neural_voice} (Neural Girl)"
+                self.voice_name = f"{neural_voice} (Expressive Human Neural)"
 
             self._ready.set()
             while True:
@@ -760,7 +906,9 @@ class SpeechOutput:
                 self._interrupt_flag.clear()
                 text, mood = item
                 played = False
-                if neural_voice is not None:
+                if self._tts_api_url:
+                    played = self._speak_http_api(text, mood)
+                if not played and neural_voice is not None and not self._interrupt_flag.is_set():
                     played = self._speak_neural(text, mood, neural_voice)
                 if not played and engine is not None and not self._interrupt_flag.is_set():
                     self._speak_local_pitched(engine, text, mood)

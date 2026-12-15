@@ -706,26 +706,27 @@ class RookiControlCenter:
         ).pack(fill="x")
         tk.Label(
             puppet_card,
-            text="Type an intro, raid shoutout, or test line below — Rooki speaks it in her cute anime girl voice and animates live in OBS!",
+            text="Type an intro, raid shoutout, or test line below — Rooki speaks with expressive human emotion, breath pacing, and live 2.5D animations in OBS!",
             bg="#1f2736", fg="#cbd5e1", font=("Segoe UI", 8), anchor="w", justify="left", wraplength=540,
         ).pack(fill="x", pady=(3, 8))
 
-        shout_var = tk.StringVar(value="Hey chat! It's Rooki! Ready to crush some chess tactics together?")
+        shout_var = tk.StringVar(value="Hey chat! Ready to crush some chess tactics together? Let's make this game unforgettable!")
         shout_entry = tk.Entry(
             puppet_card, textvariable=shout_var, bg="#111622", fg="#fff",
             insertbackground="#fff", relief="flat", font=("Segoe UI", 10),
         )
         shout_entry.pack(fill="x", ipady=6, pady=(0, 8))
 
-        def speak_live_shoutout(_event=None) -> None:
-            line = shout_var.get().strip()
+        def speak_live_shoutout(_event=None, *, forced_mood: str | None = None, forced_line: str | None = None) -> None:
+            line = (forced_line if forced_line is not None else shout_var.get()).strip()
             if not line:
                 return
             self._save_current_settings()
             mood_tuple = _STUDIO_EMOTIONS.get(studio_state["base"], ("excited", "excited", "Happy"))
+            use_mood = forced_mood or mood_tuple[0]
             if self._preview_overlay_state is not None:
                 self._preview_overlay_state.update(
-                    message=line, mood=mood_tuple[0], emotion=mood_tuple[1], status="Speaking"
+                    message=line, mood=use_mood, emotion=mood_tuple[1], status="Speaking"
                 )
             try:
                 def _on_spk(active: bool) -> None:
@@ -758,11 +759,35 @@ class RookiControlCenter:
                     pitch_delta_st=prof.voice_pitch_delta_st,
                 )
                 studio_expr_var.set(f"Voice: {sp_out.voice_name}")
-                sp_out.speak(line, mood_tuple[0])
-                threading.Timer(8.0, sp_out.close).start()
-                status_bar_var.set(f"Rooki speaking via {sp_out.voice_name}!")
+                sp_out.speak(line, use_mood)
+                threading.Timer(12.0, sp_out.close).start()
+                status_bar_var.set(f"Rooki speaking ({use_mood}) via {sp_out.voice_name}!")
             except Exception as exc:
                 messagebox.showerror("Voice Speak Failed", str(exc))
+
+        def _preview_voice_emotion(expr_key: str, mood_name: str, sample_line: str) -> None:
+            set_studio_expr(expr_key)
+            shout_var.set(sample_line)
+            speak_live_shoutout(forced_mood=mood_name, forced_line=sample_line)
+
+        emo_voice_row = tk.Frame(puppet_card, bg="#1f2736")
+        emo_voice_row.pack(fill="x", pady=(0, 8))
+        tk.Label(
+            emo_voice_row, text="🎭 Voice Emotions:", bg="#1f2736", fg="#94a3b8", font=("Segoe UI", 8, "bold")
+        ).pack(side="left", padx=(0, 6))
+        for lbl, ek, md, txt in (
+            ("✨ Excited", "excited", "excited", "OH! Wait— did you just see that fork?! Checkmate is right there!"),
+            ("😏 Smug", "smug", "smug", "Honestly? That move was completely calculated. You walked right into my trap."),
+            ("😱 Shocked", "surprised", "surprised", "WAIT— what was that move?! Hold on, let me double-check the board!"),
+            ("🥺 Gentle", "cry", "heartbreak", "Nooo... I really blundered my rook there... okay, deep breath, we fight on."),
+            ("💢 Fired Up", "angry", "angry", "Excuse me?! You just took my favorite piece! Alright, gloves are OFF!"),
+            ("🌷 Shy", "blush", "shy", "Psst... thank you so much, chat. That was actually really sweet of you."),
+        ):
+            tk.Button(
+                emo_voice_row, text=lbl,
+                command=lambda e=ek, m=md, t=txt: _preview_voice_emotion(e, m, t),
+                bg="#2d3748", fg="#f1f5f9", relief="flat", padx=6, pady=3, font=("Segoe UI", 8),
+            ).pack(side="left", padx=2)
 
         shout_entry.bind("<Return>", speak_live_shoutout)
         p_btns = tk.Frame(puppet_card, bg="#1f2736")
@@ -1590,8 +1615,8 @@ class RookiControlCenter:
         ttk.Combobox(setup_grid, textvariable=mic_var, values=["(System Default)", *mics]).grid(row=2, column=1, columnspan=2, sticky="ew", padx=6, pady=6)
 
         voices = list_tts_voices()
-        tk.Label(setup_grid, text="VTuber Girl Voice:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9, "bold")).grid(row=3, column=0, sticky="w", pady=6)
-        ttk.Combobox(setup_grid, textvariable=tts_voice_var, values=["(Auto Cute Girl)", *voices]).grid(row=3, column=1, sticky="ew", padx=6, pady=6)
+        tk.Label(setup_grid, text="Expressive Human Voice:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9, "bold")).grid(row=3, column=0, sticky="w", pady=6)
+        ttk.Combobox(setup_grid, textvariable=tts_voice_var, values=["(Auto Natural Woman)", *voices]).grid(row=3, column=1, sticky="ew", padx=6, pady=6)
         v_btns_row = tk.Frame(setup_grid, bg="#1f2736")
         v_btns_row.grid(row=3, column=2, sticky="e")
         tk.Button(v_btns_row, text="Test Voice", command=test_voice, bg="#177a4d", fg="#fff", relief="flat", padx=10).pack(side="left", padx=2)
@@ -1602,8 +1627,8 @@ class RookiControlCenter:
             font=("Segoe UI", 8), anchor="w", justify="left",
         ).grid(row=4, column=1, columnspan=2, sticky="w", padx=6, pady=(0, 4))
 
-        tk.Label(setup_grid, text="Cute Pitch Lift (st):", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=5, column=0, sticky="w", pady=4)
-        tk.Scale(setup_grid, from_=0.0, to=5.0, resolution=0.2, orient="horizontal", variable=tts_pitch_var, bg="#1f2736", fg="#fff", highlightthickness=0).grid(row=5, column=1, columnspan=2, sticky="ew", padx=6)
+        tk.Label(setup_grid, text="Voice Pitch Offset (0=Natural):", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=5, column=0, sticky="w", pady=4)
+        tk.Scale(setup_grid, from_=-3.0, to=3.0, resolution=0.2, orient="horizontal", variable=tts_pitch_var, bg="#1f2736", fg="#fff", highlightthickness=0).grid(row=5, column=1, columnspan=2, sticky="ew", padx=6)
 
         tk.Label(setup_grid, text="Speech Rate (WPM):", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=6, column=0, sticky="w", pady=4)
         tk.Scale(setup_grid, from_=130, to=240, orient="horizontal", variable=tts_rate_var, bg="#1f2736", fg="#fff", highlightthickness=0).grid(row=6, column=1, columnspan=2, sticky="ew", padx=6)
@@ -1637,7 +1662,7 @@ class RookiControlCenter:
             self.settings.stockfish_path = sf_var.get().strip()
             self.settings.vosk_model_path = vosk_var.get().strip()
             tv = tts_voice_var.get().strip()
-            self.settings.tts_voice = "" if tv in {"(Auto Feminine)", "(Auto Cute Girl)"} else tv
+            self.settings.tts_voice = "" if tv in {"(Auto Feminine)", "(Auto Cute Girl)", "(Auto Natural Woman)"} else tv
             self.settings.tts_rate = int(tts_rate_var.get())
             self.settings.tts_volume = float(tts_vol_var.get())
             self.settings.tts_pitch_semitones = float(tts_pitch_var.get())

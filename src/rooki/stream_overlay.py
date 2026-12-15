@@ -30,9 +30,24 @@ const mediaReduced = window.matchMedia && window.matchMedia('(prefers-reduced-mo
 const MAX_PARTICLES_FULL = 80;
 const MAX_PARTICLES_LOW = 24;
 const particles = [];
+const rings = [];
 const spawnedEffects = new Set();
-const spring = { y: 0, vy: 0, rot: 0, vrot: 0, zoom: 1, vzoom: 0 };
+const spring = {
+  x: 0, vx: 0,
+  y: 0, vy: 0,
+  rotZ: 0, vrotZ: 0,
+  rotY: 0, vrotY: 0,
+  rotX: 0, vrotX: 0,
+  squash: 0, vsquash: 0,
+  zoom: 1, vzoom: 0
+};
 let lastRafTs = performance.now();
+let prevRms = 0;
+let lastEmotionKey = '';
+let nodSide = 1;
+let lastNoteSpawn = 0;
+let lastAmbientSpawn = 0;
+const MOUTH_SPRITES = new Set(['/assets/rooki_idle.png', '/assets/rooki_mouth_half.png', '/assets/rooki_happy.png', '/assets/rooki_blink.png']);
 
 const spriteForState = (state) => {
   const key = (state.emotion || state.mood || 'amused').toLowerCase();
@@ -69,6 +84,11 @@ const spriteForState = (state) => {
   return '/assets/rooki_idle.png';
 };
 
+function spawnRing(color, maxR) {
+  if (rings.length >= 6) rings.shift();
+  rings.push({ life: 0, ttl: 0.72, color: color || '#fde68a', maxR: maxR || 0.48 });
+}
+
 function spawnEffectBurst(effectName, lowEffects) {
   const cap = lowEffects ? MAX_PARTICLES_LOW : MAX_PARTICLES_FULL;
   const countMap = { golden_sparkles: 16, chess_pieces: 10, checkmate_burst: 24, rain_shake: 18, hearts: 12, star_burst: 16, accent_pulse: 8, evil_aura: 6 };
@@ -93,6 +113,9 @@ function spawnEffectBurst(effectName, lowEffects) {
     accent_pulse: '#facc15',
     evil_aura: '#f43f5e'
   };
+  if (effectName === 'checkmate_burst' || effectName === 'golden_sparkles' || effectName === 'accent_pulse') {
+    spawnRing(colors[effectName], effectName === 'checkmate_burst' ? 0.52 : 0.42);
+  }
   for (let i = 0; i < n; i++) {
     const isRain = effectName === 'rain_shake';
     particles.push({
@@ -109,6 +132,30 @@ function spawnEffectBurst(effectName, lowEffects) {
   }
 }
 
+function triggerEmotionImpulse(key) {
+  if (key === 'excited' || key === 'victory' || key === 'celebrating') {
+    spring.vy -= 140;
+    spring.vsquash += 1.9;
+  } else if (key === 'surprised' || key === 'dramatic') {
+    spring.vy -= 115;
+    spring.vrotX -= 22;
+    spring.vsquash += 1.6;
+  } else if (key === 'angry' || key === 'frustrated') {
+    spring.vx += 95 * nodSide;
+    spring.vrotZ += 36 * nodSide;
+    nodSide *= -1;
+  } else if (key === 'blush' || key === 'shy') {
+    spring.vrotZ += 26;
+    spring.vy += 32;
+  } else if (key === 'cry' || key === 'heartbreak' || key === 'disappointed') {
+    spring.vy += 65;
+    spring.vrotX += 16;
+  } else if (key === 'smug' || key === 'confident') {
+    spring.vrotZ -= 24;
+    spring.vrotY += 18;
+  }
+}
+
 function stepAnimation(ts) {
   try {
     const rawDt = (ts - lastRafTs) / 1000.0;
@@ -118,32 +165,112 @@ function stepAnimation(ts) {
     const reduced = mediaReduced || !!(latestState && latestState.reduced_motion);
     const lowFx = urlLowEffects || !!(latestState && latestState.low_effects);
     if (!document.hidden && !reduced) {
-      const img = document.getElementById('rookiImg');
+      const rig = document.getElementById('rookiRig') || document.getElementById('rookiImg');
       const speaking = latestState && latestState.avatar_state === 'speaking';
       const rms = speaking ? Math.max(0, Math.min(1, Number(latestState.lip_rms || 0))) : 0;
       const energy = Math.max(0, Math.min(1, Number(latestState.motion_energy || 0)));
       const look = (latestState && latestState.look_target) || 'camera';
-      const lookTilt = look === 'board' ? -1.4 : (look === 'chat' ? 1.4 : 0);
+      const profile = (latestState && latestState.profile || 'normal').toLowerCase();
+      const key = (latestState && (latestState.emotion || latestState.mood) || 'amused').toLowerCase();
       const t = ts / 1000.0;
-      const targetY = Math.sin(t * 2.1) * 2.2 - (rms * 10.0) - (energy * 3.0);
-      const targetRot = lookTilt + Math.sin(t * 1.3) * 0.9 + (rms * Math.sin(t * 9.0) * 2.4);
-      const targetZoom = Math.max(0.85, Math.min(1.25, Number((latestState && latestState.avatar_zoom) || 1.0))) + rms * 0.025;
-      // Damped spring integration (frame-rate independent)
-      spring.vy += (140 * (targetY - spring.y) - 16 * spring.vy) * dt;
+
+      // Detect syllable vocal attack -> crisp natural head-nod & squash-stretch accent!
+      const dRms = rms - prevRms;
+      prevRms = rms;
+      if (speaking && dRms > 0.065) {
+        spring.vy -= Math.min(95, dRms * 260);
+        spring.vsquash += Math.min(1.4, dRms * 3.8);
+        spring.vrotZ += nodSide * Math.min(28, dRms * 85);
+        nodSide *= -1;
+        if (!lowFx && (t - lastNoteSpawn) > 0.55 && particles.length < MAX_PARTICLES_FULL - 4) {
+          lastNoteSpawn = t;
+          particles.push({
+            x: 0.72 + Math.random() * 0.14,
+            y: 0.28 + Math.random() * 0.15,
+            vx: 0.06 + Math.random() * 0.08,
+            vy: -0.22 - Math.random() * 0.16,
+            life: 0, ttl: 1.15, size: 13 + Math.random() * 5,
+            glyph: profile === 'evil' ? '✦' : (nodSide > 0 ? '♪' : '♫'),
+            color: profile === 'evil' ? '#fb7185' : '#e9d5ff'
+          });
+        }
+      }
+
+      // Organic incommensurate multi-sine micro-life (never repeats mechanically!)
+      const breath = Math.sin(t * 1.72) * 2.1 + Math.sin(t * 0.73) * 0.85;
+      const idleDriftX = Math.sin(t * 0.69) * 2.2 + Math.cos(t * 0.41) * 1.1;
+      const idleTiltZ = Math.sin(t * 1.07) * 1.15 + Math.cos(t * 0.53) * 0.65;
+      const gazeX = look === 'board' ? -5.0 : (look === 'chat' ? 5.0 : 0.0);
+      const gazeRotY = look === 'board' ? -7.0 : (look === 'chat' ? 7.0 : (Math.sin(t * 0.48) * 1.8));
+      const moodTilt = (key === 'smug' || key === 'confident') ? -2.4 : ((key === 'blush' || key === 'shy') ? Math.sin(t * 2.8) * 2.6 : 0);
+      const moodPitchX = (key === 'cry' || key === 'heartbreak') ? 4.5 : ((key === 'surprised' || key === 'excited') ? -2.8 : 0);
+
+      const targetX = idleDriftX + gazeX;
+      const targetY = breath - (rms * 8.5) - (energy * 2.5) + (isBlinking ? 1.6 : 0);
+      const targetRotZ = idleTiltZ + moodTilt + (rms * Math.sin(t * 8.2) * 2.2);
+      const targetRotY = gazeRotY;
+      const targetRotX = moodPitchX - (rms * 2.4);
+      const targetSquash = (rms * 0.042) + (Math.sin(t * 1.72) * 0.011);
+      const targetZoom = Math.max(0.85, Math.min(1.25, Number((latestState && latestState.avatar_zoom) || 1.0))) + rms * 0.02;
+
+      // Damped harmonic spring integration across all axes
+      spring.vx += (95 * (targetX - spring.x) - 14 * spring.vx) * dt;
+      spring.x += spring.vx * dt;
+      spring.vy += (145 * (targetY - spring.y) - 16 * spring.vy) * dt;
       spring.y += spring.vy * dt;
-      spring.vrot += (110 * (targetRot - spring.rot) - 14 * spring.vrot) * dt;
-      spring.rot += spring.vrot * dt;
+      spring.vrotZ += (115 * (targetRotZ - spring.rotZ) - 14 * spring.vrotZ) * dt;
+      spring.rotZ += spring.vrotZ * dt;
+      spring.vrotY += (80 * (targetRotY - spring.rotY) - 13 * spring.vrotY) * dt;
+      spring.rotY += spring.vrotY * dt;
+      spring.vrotX += (90 * (targetRotX - spring.rotX) - 14 * spring.vrotX) * dt;
+      spring.rotX += spring.vrotX * dt;
+      spring.vsquash += (160 * (targetSquash - spring.squash) - 15 * spring.vsquash) * dt;
+      spring.squash += spring.vsquash * dt;
       spring.vzoom += (90 * (targetZoom - spring.zoom) - 14 * spring.vzoom) * dt;
       spring.zoom += spring.vzoom * dt;
-      if (img) {
-        img.style.transform = `translate3d(0, ${spring.y.toFixed(2)}px, 0) rotate(${spring.rot.toFixed(2)}deg) scale(${spring.zoom.toFixed(4)})`;
+
+      const sq = Math.max(-0.07, Math.min(0.08, spring.squash));
+      const sx = spring.zoom * (1.0 - sq * 0.45);
+      const sy = spring.zoom * (1.0 + sq);
+      if (rig) {
+        rig.style.transform = `translate3d(${spring.x.toFixed(2)}px, ${spring.y.toFixed(2)}px, 0) perspective(880px) rotateX(${spring.rotX.toFixed(2)}deg) rotateY(${spring.rotY.toFixed(2)}deg) rotateZ(${spring.rotZ.toFixed(2)}deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
       }
+
+      // Subtle ambient atmosphere motes (starlight in Normal, crimson embers in Evil)
+      const cap = lowFx ? MAX_PARTICLES_LOW : MAX_PARTICLES_FULL;
+      const ambInterval = lowFx ? 1.8 : 0.75;
+      if ((t - lastAmbientSpawn) > ambInterval && particles.length < Math.floor(cap * 0.45)) {
+        lastAmbientSpawn = t;
+        particles.push({
+          x: 0.12 + Math.random() * 0.76,
+          y: 0.72 + Math.random() * 0.24,
+          vx: (Math.random() - 0.5) * 0.04,
+          vy: -0.09 - Math.random() * 0.08,
+          life: 0, ttl: 2.2 + Math.random() * 1.4,
+          size: 7 + Math.random() * 5,
+          glyph: profile === 'evil' ? '♦' : '✦',
+          color: profile === 'evil' ? '#fb7185aa' : '#d8b4fe99'
+        });
+      }
+
       const canvas = document.getElementById('fxCanvas');
       if (canvas) {
         const ctx = canvas.getContext('2d');
         const w = canvas.width, h = canvas.height;
         ctx.clearRect(0, 0, w, h);
-        const cap = lowFx ? MAX_PARTICLES_LOW : MAX_PARTICLES_FULL;
+        // Expanding celebration / check rings
+        for (let i = rings.length - 1; i >= 0; i--) {
+          const r = rings[i];
+          r.life += dt;
+          if (r.life >= r.ttl) { rings.splice(i, 1); continue; }
+          const prog = r.life / r.ttl;
+          ctx.beginPath();
+          ctx.arc(w * 0.5, h * 0.52, Math.max(4, prog * r.maxR * Math.min(w, h)), 0, Math.PI * 2);
+          ctx.strokeStyle = r.color;
+          ctx.globalAlpha = (1.0 - prog) * 0.65;
+          ctx.lineWidth = Math.max(1.5, 4.5 * (1.0 - prog));
+          ctx.stroke();
+        }
         while (particles.length > cap) particles.shift();
         for (let i = particles.length - 1; i >= 0; i--) {
           const p = particles[i];
@@ -165,9 +292,27 @@ function stepAnimation(ts) {
 }
 requestAnimationFrame(stepAnimation);
 
+function swapSpriteSmooth(img, prevImg, nextSrc) {
+  if (!img || img.src.endsWith(nextSrc)) return;
+  const isPhonemeSwap = MOUTH_SPRITES.has(nextSrc);
+  if (prevImg && !isPhonemeSwap && img.src) {
+    prevImg.src = img.src;
+    prevImg.style.transition = 'none';
+    prevImg.style.opacity = '0.82';
+    img.src = nextSrc;
+    requestAnimationFrame(() => {
+      prevImg.style.transition = 'opacity 95ms ease-out';
+      prevImg.style.opacity = '0';
+    });
+  } else {
+    img.src = nextSrc;
+  }
+}
+
 function applyVTuber(state) {
   latestState = state;
   const img = document.getElementById('rookiImg');
+  const prevImg = document.getElementById('rookiImgPrev');
   const stage = document.getElementById('vtuberStage');
   const fx = document.getElementById('vtuberFx');
   const key = (state.emotion || state.mood || 'amused').toLowerCase();
@@ -175,9 +320,12 @@ function applyVTuber(state) {
   const profile = (state.profile || 'normal').toLowerCase();
   const reduced = mediaReduced || !!state.reduced_motion;
   const lowFx = urlLowEffects || !!state.low_effects;
+  if (key !== lastEmotionKey) {
+    if (lastEmotionKey && !reduced) triggerEmotionImpulse(key);
+    lastEmotionKey = key;
+  }
   if (img) {
-    const nextSrc = spriteForState(state);
-    if (!img.src.endsWith(nextSrc)) img.src = nextSrc;
+    swapSpriteSmooth(img, prevImg, spriteForState(state));
   }
   if (stage) {
     stage.className = 'vtuber-stage mood-' + key + (speaking ? ' speaking' : '') + (profile === 'evil' ? ' profile-evil' : '');
@@ -224,18 +372,31 @@ function applyVTuber(state) {
 }
 // Preload all 10 transparent PNG sprites (9 expressions + half-open lip-sync frame)
 ['/assets/rooki_idle.png','/assets/rooki_happy.png','/assets/rooki_mouth_half.png','/assets/rooki_smug.png','/assets/rooki_surprised.png','/assets/rooki_blink.png','/assets/rooki_excited.png','/assets/rooki_blush.png','/assets/rooki_cry.png','/assets/rooki_angry.png'].forEach(u => { const i = new Image(); i.src = u; });
-// Natural anime eye-blink loop (every 2.8s - 5.4s for 135ms)
+// Natural anime eye-blink loop with occasional human double-blink (~24% chance)
 (function scheduleBlink() {
-  const waitMs = 2800 + Math.floor(Math.random() * 2600);
+  const waitMs = 2600 + Math.floor(Math.random() * 2800);
   setTimeout(() => {
     if (!document.hidden) {
+      const doDouble = Math.random() < 0.24;
       isBlinking = true;
       applyVTuber(latestState);
       setTimeout(() => {
         isBlinking = false;
         applyVTuber(latestState);
-        scheduleBlink();
-      }, 135);
+        if (doDouble) {
+          setTimeout(() => {
+            isBlinking = true;
+            applyVTuber(latestState);
+            setTimeout(() => {
+              isBlinking = false;
+              applyVTuber(latestState);
+              scheduleBlink();
+            }, 115);
+          }, 125);
+        } else {
+          scheduleBlink();
+        }
+      }, 130);
     } else {
       scheduleBlink();
     }
@@ -262,8 +423,10 @@ box-shadow:0 12px 38px #000a;backdrop-filter:blur(10px);display:flex;gap:14px;al
 .vtuber-stage{{position:relative;flex:0 0 134px;height:134px;display:grid;place-items:center;
 border-radius:18px;background:var(--stage);
 overflow:hidden;border:1px solid var(--border);transition:box-shadow .2s,border-color .2s}}
-.vtuber-stage img{{width:138px;height:138px;object-fit:contain;transform-origin:50% 90%;
-animation:breathe 3.1s ease-in-out infinite;filter:drop-shadow(0 6px 14px #0008)}}
+.rooki-rig{{position:relative;width:138px;height:138px;transform-origin:50% 90%;will-change:transform}}
+.rooki-rig img{{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 6px 14px #0008)}}
+#rookiImgPrev{{opacity:0;pointer-events:none;z-index:2}}
+#rookiImg{{z-index:1}}
 .vtuber-stage.speaking{{box-shadow:0 0 26px var(--border);border-color:var(--accent)}}
 .vtuber-stage.speaking img{{animation:talkBounce .26s ease-in-out infinite alternate}}
 .vtuber-stage.mood-excited img,.vtuber-stage.mood-victory img,.vtuber-stage.mood-celebrating img{{animation:happyPop .45s ease-in-out infinite alternate}}
@@ -307,7 +470,10 @@ text-shadow:0 2px 6px #000;transition:opacity .2s;pointer-events:none;z-index:5}
 </style></head>
 <body><section class="panel" aria-live="polite">
 <div class="vtuber-stage" id="vtuberStage">
-  <img id="rookiImg" src="/assets/rooki_idle.png" alt="Rooki 2D Anime VTuber Avatar">
+  <div class="rooki-rig" id="rookiRig">
+    <img id="rookiImg" src="/assets/rooki_idle.png" alt="Rooki 2D Anime VTuber Avatar">
+    <img id="rookiImgPrev" src="/assets/rooki_idle.png" alt="" aria-hidden="true">
+  </div>
   <canvas class="fx-canvas" id="fxCanvas" width="160" height="160"></canvas>
   <span class="vtuber-fx" id="vtuberFx"></span>
 </div>
@@ -400,8 +566,10 @@ AVATAR_ONLY_HTML = f"""<!doctype html>
 <style>
 body{{margin:0;background:transparent;display:grid;place-items:end center;height:100vh;overflow:hidden}}
 .vtuber-stage{{position:relative;width:min(96vw,96vh);height:min(96vw,96vh);display:grid;place-items:end center}}
-#rookiImg{{width:100%;height:100%;object-fit:contain;transform-origin:50% 95%;
-animation:breathe 3.1s ease-in-out infinite;filter:drop-shadow(0 12px 24px #0008)}}
+.rooki-rig{{position:relative;width:100%;height:100%;transform-origin:50% 94%;will-change:transform}}
+.rooki-rig img{{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 12px 24px #0008)}}
+#rookiImgPrev{{opacity:0;pointer-events:none;z-index:2}}
+#rookiImg{{z-index:1}}
 .vtuber-stage.speaking #rookiImg{{animation:talkBounce .25s ease-in-out infinite alternate;
 filter:drop-shadow(0 0 24px #c084fcbb) drop-shadow(0 12px 24px #0008)}}
 .vtuber-stage.mood-excited #rookiImg,.vtuber-stage.mood-victory #rookiImg,.vtuber-stage.mood-celebrating #rookiImg{{animation:happyPop .45s ease-in-out infinite alternate;filter:drop-shadow(0 0 28px #fbbf24bb) drop-shadow(0 12px 24px #0008)}}
@@ -421,7 +589,10 @@ text-shadow:0 4px 12px #000;transition:opacity .2s;z-index:5}}
 @keyframes shockShake{{0%,100%{{transform:translateX(0)}}25%{{transform:translateX(-6px)}}75%{{transform:translateX(6px)}}}}
 </style></head><body>
 <div class="vtuber-stage" id="vtuberStage" data-rooki-svg="rookiSvg">
-  <img id="rookiImg" src="/assets/rooki_idle.png" alt="Rooki 2D Anime VTuber">
+  <div class="rooki-rig" id="rookiRig">
+    <img id="rookiImg" src="/assets/rooki_idle.png" alt="Rooki 2D Anime VTuber">
+    <img id="rookiImgPrev" src="/assets/rooki_idle.png" alt="" aria-hidden="true">
+  </div>
   <canvas class="fx-canvas" id="fxCanvas" width="420" height="420"></canvas>
   <span class="vtuber-fx" id="vtuberFx"></span>
 </div>
