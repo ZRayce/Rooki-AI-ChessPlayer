@@ -1,189 +1,137 @@
-# Rooki.exe — v1.4 vision reliability and floating desktop companion
+# Rooki.exe v2.0 — AI Chess Streamer
 
-> Every move is a lesson. Every loss is a level up.
+> **Every move is a lesson. Every loss is a level up.**
 
-Rooki is a beginner-style chess streamer project with a deliberately imperfect live move policy,
-a post-game Stockfish coach, desktop board vision, offline voice, Twitch chat controls,
-persistent memory, and a local OBS overlay.
+Rooki is a modular Windows-first AI chess streamer built around eight pillars:
+**Eyes** (verified board & piece perception), **Brain** (Stockfish + local strategy + opening/tactic understanding),
+**Hands** (guarded move execution state machine + built-in local practice board), **Voice** (echo-guarded offline Vosk commands + interruptible local TTS),
+**Personality** (character bible + 10-state emotion model + commentary scheduler), **Memory** (transparent local SQLite archive & recurring mistake analysis),
+**Stage** (animated SVG avatar, multi-view OBS overlays, optional OBS WebSocket, moderated Twitch chat), and **Control & Safety** (independent emergency stop, action guards, desktop Control Center).
 
-## Quick setup
+---
 
-1. Install the project in a Windows PowerShell virtual environment:
+## Easiest Setup (Windows — 1 Step)
 
-   ```powershell
-   py -3.12 -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   python -m pip install --upgrade pip
-   pip install -e ".[voice,twitch]"
-   ```
+### Option A: Double-click launcher (fastest)
+1. Double-click **`Launch_Rooki.bat`** in the project folder.
+   - On first run, it automatically creates `.venv`, installs dependencies (`voice`, `twitch`, `dev`), creates `.env`, auto-detects Stockfish & Vosk if present, runs preflight + offline smoke tests, and opens the **Rooki Control Center**!
 
-2. Run `python -m rooki.diagnostics` and make sure the Windows capture and mouse dependencies are available.
-3. Start screen vision with `python -m rooki.vision` and choose your browser window. Rooki now attempts conservative automatic board detection; drag a rectangle manually if it cannot find the board or needs correction.
-4. Press **S** to save a board screenshot. On exit, note the printed board left/top/size values.
-5. Calibrate the visible board theme with the screenshot coordinates:
-
-   ```powershell
-   python -m rooki.calibrate --image data/rooki-window-capture.png --left LEFT --top TOP --size SIZE
-   ```
-
-   Click examples of every piece and empty squares, then press the matching label key:
-   `.` empty, lowercase letters black, uppercase letters white. The calibrator reports
-   per-symbol sample counts and missing labels as you go; aim for at least three varied
-   examples per symbol across the current theme, then press **ESC** to save.
-6. Start autonomous screen play on a permitted local practice/analysis board:
-
-   ```powershell
-   python -m rooki.vision --samples data/piece_samples.json --auto-play --play-as top
-   ```
-
-   Rooki assumes the human is at the bottom and plays the top side by default. Use
-   `--play-as bottom`, `--play-as white` or `--play-as black` to change her side.
-   Press **P** to pause, **U** to resume, **T** to reset/re-sync, and **Q** to quit.
-   The first observed position defaults to White to move; use `--turn black` if
-   the board is already at a position where Black is to move. Use `--no-auto-detect`\n   to disable automatic localization. Repeat `--samples` to combine multiple theme profiles,\n   for example `--samples data/theme-a.json --samples data/theme-b.json`.\n   Rooki checkpoints the recognized practice position to `data/rooki_session.json`;\n   stale screen capture pauses mouse/auto-play controls. Promotion selection sends the\n   corresponding q/r/b/n key and still requires visual move verification.
-
-## Live voice and personality
-
-Install the optional local voice dependencies:
-
+### Option B: PowerShell setup
 ```powershell
-pip install -e ".[voice]"
+.\setup_rooki.ps1
+.\scripts\launch_rooki.ps1
 ```
 
-Start Rooki with spoken commentary:
-
+### Option C: Manual virtual environment
 ```powershell
-python -m rooki.vision --window-title "Brave" --floating-controls --hide-preview --samples data/piece_samples.json --auto-play --play-as top --voice
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -e ".[voice,twitch,dev]"
+rooki-setup
+rooki
 ```
 
-Add offline voice commands with `--voice-listen` and an extracted Vosk English model:
+---
 
+## Two Ways to Play Immediately
+
+### 1. Instant Play on the Built-in Practice Board (zero calibration)
+Click **Play Built-in Board vs Rooki** inside the Control Center — or run:
 ```powershell
-python -m rooki.vision --window-title "Brave" --floating-controls --hide-preview --samples data/piece_samples.json --auto-play --play-as top --voice --voice-listen --voice-model data/vosk-model-small-en-us-0.15
+rooki-play
 ```
+Includes 4 board themes (`classic`, `wood`, `ocean`, `midnight`), drag-and-click play, legal-move dots, promotion picker (`Q`/`R`/`B`/`N`), verified eval bar, opening name recognition, plain-English move explanations, spoken commentary, OBS overlay updates, and post-game coaching review.
 
-Say "Hey Rooki" or press F2, then say pause, resume, status, help, or "I am white/black". Voice input and output run locally. Spoken dialogue reacts to game start and Rooki's moves; mood changes adjust speech pacing. Without `--voice`, personality lines still appear in the terminal.
+### 2. Live Screen Vision Companion (permitted local / practice / analysis boards)
+1. Open your permitted local practice board (or click **Open Permitted Vision Target Board** in the Control Center).
+2. In the **Rooki Control Center**, pick the target window, operating mode (`Observe`, `Analysis`, `Assisted Play`, `Practice Automation`, or `Stream`), playing style, and click **Launch Vision Companion**.
+   - Fresh Move-1 game? Tick **Bootstrap from Move-1 Board** — Rooki verifies all 64 squares AND checks White/Black orientation polarity before saving a theme profile.
+   - Custom theme / mid-game? Press **S** in preview to save a screenshot, then click **Calibrate From Screenshot** (the calibrator auto-detects the 8x8 board, shows live coverage, supports `Z` undo, and runs leave-one-out self-evaluation on save).
+3. Watch the floating HUD (`Start Game`, `Approve Move`, `Pause`, `Resume`, `Rescan`, `Flip`, `Preview`, `Mute`, `Diag`, and red **`E-STOP`**). Global emergency stop hotkey: **`Ctrl+Shift+Esc`**.
 
-## v1.0 voice, personality and memory
+---
 
-- TTS uses installed system voices locally; no cloud TTS provider or per-character fee.
-- Automatic voice selection prefers feminine-sounding Windows voices such as Zira/Jenny when installed.
-- Tune `ROOKI_TTS_VOICE`, `ROOKI_TTS_RATE` and `ROOKI_TTS_VOLUME` in `.env`.
-- Vosk speech recognition is also local/offline.
-- Routine personality dialogue is deterministic and makes no LLM API calls.
-- Expressive mood reactions drive local TTS pacing and the animated OBS avatar: excited captures, dramatic checks, smug castling, heartbreak on losses, and crown-worthy wins.
-- Optional future LLM settings default to disabled, temperature 0.85 and a 120-token output cap.
-  Temperature affects text-generation randomness, not TTS pitch.
+## CLI Entry Points
 
-See [configuration](docs/CONFIGURATION.md) for voice and cost details.
+| Command | Purpose |
+|---|---|
+| `rooki` / `python -m rooki` | Launch the Desktop Control Center GUI |
+| `rooki-play` / `python -m rooki --play` | Launch the built-in interactive Practice Board vs Rooki |
+| `python -m rooki --vision-target` | Launch built-in Practice Board in clean Vision Target mode |
+| `rooki-vision` / `python -m rooki.vision` | Launch live screen vision companion directly |
+| `rooki-setup` / `python -m rooki.setup_wizard` | Run guided first-time setup & auto-discovery |
+| `rooki-check` / `python -m rooki.diagnostics` | Run privacy-safe preflight checks |
+| `python -m rooki.stream_smoke` | Run offline chess -> personality -> OBS overlay -> checkpoint smoke test |
+| `python -m rooki.calibrate --image <file>` | Interactive auto-detecting piece theme calibrator |
+| `python -m rooki.notebook --help` | Inspect, search, export, or delete local memory & learning patterns |
 
-## Platform and play boundaries
+---
 
-Rooki's primary play path is screen vision and local mouse control; no Lichess or Chess.com API is required. Use only local practice/analysis boards or environments where automation is explicitly permitted. Never automate rated human games or bypass platform protections.
+## OBS Streaming Overlays & Living 2.5D Anime Rook VTuber (100% Local)
 
-## Move-quality analysis (v1.3 work in progress)
+Rooki ships with 10 custom transparent 2D Anime Rook-inspired VTuber sprites (9 expressions: `idle`, `happy`, `smug`, `surprised`, `blink`, `excited`, `blush`, `cry`, `angry` + `rooki_mouth_half.png` for 3-state audio-reactive RMS lip-sync).
 
-Rooki's local strategy can compare a legal move with the best move found by the
-same bounded search. This is intended for coaching and post-game review; the
-centipawn thresholds are practical labels, not a promise of engine-grade analysis.
+**Phase 1 & 2 Highlights (v2.4 — Feature Branch):**
+- **Audio-Reactive RMS Lip-Sync (`lipsync.py`, `voice.py`):** Mouth animation (`closed`, `half_open`, `wide_open`) follows actual playback audio with EMA smoothing, noise floor, hysteresis, and immediate reset on stop or interruption.
+- **2.5D Spring Motion & Bounded Canvas Effects (`avatar_director.py`, `stream_overlay.py`):** Frame-rate-independent damped spring bounce/sway, verified-event particle bursts (`golden_sparkles`, `chess_pieces`, `checkmate_burst`, `hearts`, `star_burst`, `rain_shake`, `evil_aura`), automatic hidden-tab pause, `prefers-reduced-motion`, and `?low_effects=1` mode.
+- **Normal & Evil Rooki Profiles (`personality_profiles.py`):** 1-click toggle and timed Evil mode (with auto-return to Normal, vocal rate/pitch deltas, crimson-violet aura, and identical safety guardrails).
+- **Fact-Grounded Optional LLM Commentary (`llm_commentary.py`):** Provider-neutral adapter (local Ollama + OpenAI-compatible HTTP) with strict JSON contract validation, verified-move grounding, action-pattern rejection, short timeouts, stale-state discard, and 100% offline deterministic fallback.
+- **Platform-Scoped Viewer Memory (`memory.py`, `chat_responder.py`):** Minimal local SQLite profiles (`data/rooki_memory.sqlite3`) keyed by `platform:id` with `!rookimemory off`, `!rookimemory on`, `!rookiforget`, sensitive-data filtering, retention pruning, and a Creator Viewer Inspector/Delete dialog in **Health & Memory**.
+- **Zero-Dead-Air Stream Director (`stream_director.py`, `commentary_scheduler.py`):** Deterministic silence-aware planner with creator-speech preemption, cooldowns, 10-minute ambient rate caps, Quiet Mode toggle, and Emergency Stop override.
 
-```python
-import chess
-from rooki.strategy import StrategicBrain
+When OBS overlay is enabled (default port `8765`, loopback `127.0.0.1` only):
+- **`http://127.0.0.1:8765/overlay`** — Full streamer HUD (2.5D Anime Rook VTuber, captions, verified eval bar, opening name, moves, mic badge)
+- **`http://127.0.0.1:8765/avatar`** — Transparent full-size animated 2.5D Anime Rook VTuber (supports `?low_effects=1`)
+- **`http://127.0.0.1:8765/board`** — Live borderless chessboard + eval bar
+- **`http://127.0.0.1:8765/captions`** — Clean subtitle bar only
+- **`http://127.0.0.1:8765/state`** — Live JSON state snapshot (includes `lip_rms`, `lip_mouth`, `active_effects`, `profile`, `aura`)
 
-board = chess.Board()
-move = chess.Move.from_uci("e2e4")
-report = StrategicBrain(depth=2).analyze_move(board, move)
-print(report.severity, report.centipawn_loss, report.best_move_uci)
-```
+Optional OBS WebSocket v5 automation is available via `rooki.obs_integration` (requires `OBS_WS_PASSWORD` in `.env` if enabled; Rooki runs completely fine without OBS).
 
-The analysis is read-only: it does not change the supplied board. It rejects
-illegal moves and lets callers tune the inaccuracy, mistake and blunder thresholds.
+---
 
-## v1.2 reliability and strategy upgrades\n\n- Automatic board localization looks for a large, near-square board boundary and keeps manual drag selection as a fallback. It is conservative and may need manual correction on unusual layouts.\n- Multiple calibration JSON profiles can be combined with repeated `--samples` flags to cover more than one piece set/theme. Add labelled examples for each theme; this is not universal zero-shot recognition.\n- The autonomous player now defaults to a bounded alpha-beta strategy with material, piece activity, pawn advancement, king safety and tactical lookahead. Stockfish remains the stronger post-game coach.\n- Board tracking can recover a unique two-ply missed transition; ambiguous or longer gaps still stop for manual re-sync.\n- Promotion moves use the matching q/r/b/n keyboard input after the drag. This depends on the chess UI accepting keyboard promotion; the board verifier remains authoritative and pauses if the resulting position cannot be confirmed.\n- Session checkpoints are atomically saved locally and validated by replaying legal move history. A stale-frame watchdog pauses controls rather than continuing blindly.\n- Run `python -m rooki.stream_smoke` for an offline chess → personality → OBS overlay → checkpoint smoke test. This does not contact Twitch or any chess website.\n\n## What v1.0 improves
+## Easy Multi-Platform Live Comment Section & AI Replies (Twitch • YouTube Live • Kick)
 
-- Adds a searchable local notebook for preferences, facts and memorable moments, with additive SQLite migration so existing game archives survive.
-- Rooki now has playful creator-style reactions, chat prompts, a training-arc voice and a memory recap.
-- Lichess sessions connect the personality to the same local notebook; a notebook failure never interrupts a game.
-- Board vision requires two consecutive matching recognized positions, infers turns from legal one-move transitions, and now supports autonomous mouse play on the assigned side.
-- Piece recognition combines shape and HSV color cues to better distinguish light and dark pieces in a calibrated theme.
-- Mouse control rejects coordinates outside the captured window before moving the desktop pointer.
-- Keeps the OBS overlay local-only and the Lichess adapter on official Bot API endpoints.
+Open the **Stream Chat & Platforms** tab inside the Rooki Control Center (`Launch_Rooki.bat` / `rooki`):
 
-### Local notebook
+| Platform | Easiest Setup (Read & Speak Replies Aloud) | Full Setup (Also Post Written Replies in Chat) |
+|---|---|---|
+| **Twitch** | **Zero tokens required!** Enter ONLY your Twitch channel name and click **Connect Live Chat** (uses official anonymous Twitch WebSocket IRC). | Optional: paste `Client ID` + `Access Token` (`user:read:chat`, `user:write:chat`) — saved privately in `.env`. |
+| **YouTube Live** | Paste your YouTube Live watch URL (or 11-char Video ID) + `YouTube Data API v3 Key`. | Optional: add `YouTube OAuth Token` (`youtube.force-ssl`) in `.env`. |
+| **Kick** | **Zero API keys required!** Enter ONLY your Kick channel slug (and optional Chatroom ID). | Optional: add `Kick Access Token` in `.env`. |
 
-Rooki stores her notebook in `data/rooki_memory.sqlite3` on your PC. It is not uploaded to the repository. Memory supports categories, importance, confidence, search, a recent-moments journal, and explicit forgetting by memory ID. Use `python -m rooki.notebook stats`, `python -m rooki.notebook list`, `python -m rooki.notebook remember "Likes playful commentary" --category preference`, or `python -m rooki.notebook --help`.
+### Smart "Read and Answer If Needed" AI Responder
+- **Automatically filters noise:** Skips emote/hype spam (`lol`, `pog`, `gg`), duplicates, and prompt-injection attempts while enforcing per-user & global rate limits.
+- **Answers when relevant:** Responds to direct mentions (`@rooki` / `Hey Rooki`), viewer questions (turn, opening, verified eval, last move, move explanation), `!rooki` commands, and checks whether viewer move suggestions (`"play Nf3!"`) are actually legal on the live verified board!
+- **Optional free-form LLM brain:** Tick **Enable optional Ollama / LLM chat brain** (works out-of-the-box with local [Ollama](https://ollama.com/) at `http://127.0.0.1:11434/v1` or any OpenAI-compatible API).
+- **Built-in Chat Simulator:** Test viewer comments, mod commands, and Rooki's spoken + written answers right inside the Control Center before going live.
 
-## Supported play surfaces
+---
 
-- **Screen-first play:** reads the selected browser window, recognizes a calibrated board theme, validates legal moves, and uses guarded mouse drags. It is the primary route; no chess-site API is involved.
-- **Lichess:** the old official Bot API adapter remains optional, but is no longer the primary gameplay path.
-- **Browser vision:** captures a selected browser window and reads a calibrated board theme; intended for local practice and analysis boards where automation is permitted. Automatic board localization is conservative; piece recognition still requires labelled calibration profiles and refuses uncertain positions.
-- **Chess.com:** use vision only on practice/analysis boards where automation is permitted. Do not automate rated human games or bypass site protections.
+## Optional Stockfish & Offline Voice Setup
 
-## Twitch chat integration
+- **Stockfish (optional):** Download Stockfish from [stockfishchess.org](https://stockfishchess.org/download/), extract into `./stockfish/` or select the `.exe` in the **Setup & Devices** tab (or set `STOCKFISH_PATH` in `.env`). Without Stockfish, Rooki seamlessly falls back to her local alpha-beta `StrategicBrain`.
+- **Offline Voice Commands (optional):** Extract `vosk-model-small-en-us-0.15` into `data/vosk-model-small-en-us-0.15` (or browse in **Setup & Devices**). Say **"Hey Rooki"** or press **F2** for commands: `pause`, `resume`, `rescan`, `status`, `explain move`, `evaluation`, `last move`, `approve move`, `reject move`, `mute`, `unmute`, `I am white/black`, or **`emergency stop`** (honored immediately). TTS echo guarding prevents Rooki from reacting to her own voice.
+- **Cute Anime Girl Voice (2-tier TTS):**
+  - **Tier 1 (Neural Girl Voices — Recommended):** Free Microsoft Neural voices via `edge-tts` (`en-US-AnaNeural`, `en-GB-MaisieNeural`, `en-US-AriaNeural`, `en-US-JennyNeural`, `en-US-MichelleNeural`) with mood-responsive pitch & speed. Click **⬇ Neural Voice** in **Setup & Devices** (or run `.\setup_rooki.ps1`) to install.
+  - **Tier 2 (100% Offline Cute Fallback):** Automatically pitch-lifts installed local Windows SAPI voices (`+2.8` semitones configurable slider in **Setup & Devices**) so Rooki sounds youthful and cute even completely offline.
 
-Rooki can connect to Twitch using EventSub WebSocket and Helix chat APIs:
-- Viewers can use `!rooki status` and `!rooki help`.
-- Only the broadcaster or a moderator can use `!rooki pause` and `!rooki resume`.
+---
 
-Install the optional WebSocket dependency with `pip install -e ".[twitch]"`. Keep Twitch tokens private.
+## Fair-Play, Safety & Privacy Boundaries
 
-## Safety and privacy
+- **Permitted environments only:** Screen automation is strictly intended for local practice boards, analysis boards, and environments that explicitly permit automation. **Never** automate rated games against unsuspecting human opponents or bypass platform fair-play/anti-cheat controls.
+- **Verification before action:** Every move passes `ActionGuard` and `EmergencyStopController` checks, and reported successful moves require independent post-move visual/board verification.
+- **Local-first & private:** `.env`, `data/`, and `logs/` are ignored by Git. Credentials are never logged, never stored in `settings.json`, and redacted from event/diagnostic exports. Memory can be exported or cleared at any time.
 
-- Piece recognition requires calibration against the active board theme and refuses uncertain positions.
-- Mouse moves are opt-in, disarmed by default, and limited to legal moves from the currently recognized position.
-- Screen capture can include private information. Select only the intended browser window.
-- Never commit Twitch tokens, API keys, private screenshots, or local database files.
+---
 
+## Documentation
 
-For supervised reconnect during an allowed practice session, launch with a stable window-title substring, for example:
-
-```powershell
-python -m rooki.vision --window-title "Chrome" --samples data/piece_samples.json --auto-play --play-as top --reconnect
-```
-
-Rooki retries capture with a 1, 2, 4... second backoff capped at 30 seconds. Reconnection restores the saved legal history only when the visible placement, requested side-to-move, and selected window title match. A mismatch starts a fresh tracked position and requires normal synchronization checks.
-
-
-## v1.4 vision reliability and live companion
-
-Start Rooki with a small always-on-top control panel and keep the large OpenCV
-preview hidden while window capture continues in the background:
-
-```powershell
-python -m rooki.vision --window-title "Brave" --floating-controls --hide-preview
-```
-
-The floating panel provides **Start Game**, **Pause**, **Resume**, **Preview**, **Flip**, and
-**Stop**. It displays board status, the last detected opponent move, Rooki's move,
-commentary, microphone/listener status, and recent move history. The Preview button
-shows or hides the large diagnostic view without stopping Windows Graphics Capture.
-The diagnostic preview now shows uncertain top-class alternatives and classifier
-distance/margin values; these are similarity diagnostics, not calibrated probabilities.
-The recognizer is intentionally more conservative and rejects ambiguous predictions.
-Square crops carry algebraic coordinates for the selected board orientation.
-
-For a fresh local practice board that is visibly at the standard starting
-position, Rooki can bootstrap a piece-theme profile without the manual
-calibration clicks:
-
-```powershell
-python -m rooki.vision --window-title "Brave" --floating-controls --hide-preview --bootstrap-start --orientation white-bottom --auto-play --play-as top
-```
-
-Use `--orientation black-bottom` if the board is flipped. The orientation must
-be correct **before** bootstrap. This bootstrap is only valid when all 64
-squares show the standard initial chess position; it is not a general
-mid-game/zero-shot piece recognizer. Rooki saves the generated theme profile to
-`data/piece_samples_autostart.json` for later sessions. For games already in
-progress, use a previously calibrated theme profile or a matching saved
-profile. Uncertain recognition still blocks moves.
-
-Use this only on local practice/analysis boards or environments where
-automation is explicitly permitted—never rated human games.
-
-
-## Engineering review
-
-See [docs/CLAUDE_REVIEW_BRIEF.md](docs/CLAUDE_REVIEW_BRIEF.md) for a focused whole-project review request covering vision false positives, move inference, Windows capture, voice, tests, and the next reliability roadmap.
+- [Architecture](docs/ARCHITECTURE.md)
+- [Character Bible](docs/CHARACTER_BIBLE.md)
+- [Configuration](docs/CONFIGURATION.md)
+- [Security & Privacy](docs/SECURITY.md)
+- [Testing & Quality](docs/TESTING.md)
+- [Changelog](CHANGELOG.md)
