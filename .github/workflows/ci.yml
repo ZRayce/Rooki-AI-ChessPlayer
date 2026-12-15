@@ -1,0 +1,35 @@
+name: Rooki CI
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  tests:
+    name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+      - name: Install core and optional integrations
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[voice,twitch,dev]"
+      - name: Compile all application and test modules
+        run: python -m compileall -q src tests
+      - name: Import integration entry points
+        run: python -c "import rooki, rooki.app, rooki.settings, rooki.setup_wizard, rooki.core.event_bus, rooki.core.state_machine, rooki.safety.emergency_stop, rooki.safety.action_guard, rooki.vision, rooki.vision_diagnostics, rooki.mouse_control, rooki.move_executor, rooki.practice_board, rooki.stockfish_engine, rooki.chess_understanding, rooki.move_selector, rooki.commentary_scheduler, rooki.obs_integration, rooki.stream_chat, rooki.chat_responder, rooki.voice, rooki.lichess_bot, rooki.twitch_chat, rooki.diagnostics, rooki.logging_setup, rooki.stream_overlay, rooki.board_tracking, rooki.notebook, rooki.board_detection, rooki.strategy, rooki.recovery, rooki.stream_smoke"
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Run offline smoke test
+        run: python -m rooki.stream_smoke
