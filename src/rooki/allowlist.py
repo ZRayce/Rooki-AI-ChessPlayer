@@ -74,7 +74,7 @@ def resolve_allowlist(
             f"No trusted challengers saved in {path}. Run Rooki in a terminal once to set them up."
         )
 
-    output_fn("Rooki first-time setup: enter the separate Lichess username that will challenge riceofasia.")
+    output_fn("Rooki first-time setup: enter the separate Lichess username that will challenge your Rooki bot account.")
     output_fn("You can add more users later with --allow-user USER. This setting is saved locally.")
     while True:
         raw = input_fn("Trusted Lichess username(s), comma-separated: ").strip()

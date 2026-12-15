@@ -64,4 +64,19 @@ def trusted_twitch_controller(user_id: str, broadcaster_id: str,
 
 def voice_command_allowed(command_name: str) -> bool:
     """Allow only the small, explicitly implemented local control vocabulary."""
-    return command_name in {"pause", "resume", "status", "help", "set_color"}
+    return command_name in {
+        "pause",
+        "resume",
+        "status",
+        "help",
+        "set_color",
+        "emergency_stop",
+        "rescan",
+        "explain_move",
+        "evaluation",
+        "last_move",
+        "approve_move",
+        "reject_move",
+        "mute",
+        "unmute",
+    }

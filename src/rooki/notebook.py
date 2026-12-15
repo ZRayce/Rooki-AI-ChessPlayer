@@ -1,7 +1,8 @@
-"""Inspect and manage Rooki's local SQLite notebook."""
+"""Inspect, export, and manage Rooki's local SQLite notebook."""
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 from .memory import RookiMemory
 
@@ -23,7 +24,13 @@ def main() -> None:
 
     forget = commands.add_parser("forget", help="Delete a memory by its numeric ID.")
     forget.add_argument("memory_id", type=int)
+
     commands.add_parser("moments", help="Show recent game and personality moments.")
+    commands.add_parser("patterns", help="Show recurring chess mistake patterns and training focus.")
+    commands.add_parser("games", help="List saved PGN games.")
+
+    export_cmd = commands.add_parser("export", help="Export local memory and games to JSON.")
+    export_cmd.add_argument("--output", type=Path, default=Path("data/rooki_memory_export.json"))
 
     args = parser.parse_args()
     memory = RookiMemory()
@@ -36,8 +43,9 @@ def main() -> None:
         if not items:
             print("No matching memories.")
     elif args.command == "remember":
-        memory_id = memory.remember(args.content, category=args.category,
-                                    importance=args.importance)
+        memory_id = memory.remember(
+            args.content, category=args.category, importance=args.importance
+        )
         print(f"Saved memory #{memory_id}.")
     elif args.command == "forget":
         print("Memory deleted." if memory.forget(args.memory_id) else "Memory ID not found.")
@@ -47,6 +55,20 @@ def main() -> None:
             print(f"{item['created_at']} [{item['kind']}] {item['detail']}")
         if not items:
             print("No recorded moments yet.")
+    elif args.command == "patterns":
+        items = memory.recurring_patterns()
+        for item in items:
+            print(f"- {item['theme']} ({item['count']}x): {item['sample_note']}")
+        print(memory.training_focus())
+    elif args.command == "games":
+        games = memory.list_games()
+        for g in games:
+            print(f"#{g['id']} {g['played_at']} | result={g['result']} | plies={g['plies']}")
+        if not games:
+            print("No games archived yet.")
+    elif args.command == "export":
+        out = memory.export_snapshot(args.output)
+        print(f"Exported local Rooki memory to {out}")
 
 
 if __name__ == "__main__":

@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 
 import chess
 
@@ -18,6 +19,12 @@ from .autonomous import AutonomousPlayer
 from .personality import RookiPersonality
 from .recovery import SessionCheckpoint
 from .stream_overlay import OverlayState, create_overlay_server
+
+
+def _open_loopback(url: str, *, timeout: float = 3.0):
+    """Bypass system HTTP proxies when talking to 127.0.0.1 loopback servers."""
+    opener = build_opener(ProxyHandler({}))
+    return opener.open(url, timeout=timeout)
 
 
 def run_smoke() -> dict[str, str]:
@@ -33,21 +40,31 @@ def run_smoke() -> dict[str, str]:
     personality = RookiPersonality(seed=1)
     line = personality.own_move(board, move)
     overlay_state = OverlayState()
-    overlay_state.update(status="Practice", message=line, mood=personality.mood)
+    overlay_state.update(
+        status="Practice",
+        message=line,
+        mood=personality.mood,
+        emotion=personality.emotion.value,
+        rooki_move=plan.san,
+    )
     server = create_overlay_server(overlay_state, port=0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         port = server.server_address[1]
-        with urlopen(f"http://127.0.0.1:{port}/state", timeout=3) as response:
+        with _open_loopback(f"http://127.0.0.1:{port}/state", timeout=3) as response:
             state = json.loads(response.read().decode("utf-8"))
         if state["message"] != line or state["mood"] != personality.mood:
             raise RuntimeError("OBS overlay did not receive the personality update.")
-        with urlopen(f"http://127.0.0.1:{port}/overlay", timeout=3) as response:
+        with _open_loopback(f"http://127.0.0.1:{port}/overlay", timeout=3) as response:
             html = response.read().decode("utf-8")
         if "ROOKI.exe" not in html:
             raise RuntimeError("OBS overlay page did not load.")
-        results["personality + OBS"] = "PASS (dialogue and mood reached local overlay)"
+        with _open_loopback(f"http://127.0.0.1:{port}/avatar", timeout=3) as response:
+            avatar_html = response.read().decode("utf-8")
+        if "rookiSvg" not in avatar_html:
+            raise RuntimeError("OBS avatar page did not load.")
+        results["personality + OBS"] = "PASS (dialogue, emotion, and SVG avatar reached local overlay)"
     finally:
         server.shutdown()
         server.server_close()
@@ -67,7 +84,7 @@ def run_smoke() -> dict[str, str]:
     )
     results["Twitch"] = (
         "CONFIGURED (not contacted)" if all(
-            __import__("os").environ.get(key)
+            os.environ.get(key)
             for key in ("TWITCH_CLIENT_ID", "TWITCH_ACCESS_TOKEN", "TWITCH_CHANNEL")
         ) else "OPTIONAL (credentials not configured; not contacted)"
     )

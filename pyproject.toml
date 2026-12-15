@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rooki-chess-streamer"
-version = "1.2.2"
-description = "Rooki.exe interactive chess streamer"
+version = "2.0.0"
+description = "Rooki.exe — Modular AI Chess Streamer with verified vision, Stockfish brain, voice, personality, memory, and OBS overlays"
 requires-python = ">=3.10"
 dependencies = [
     "python-chess>=1.999,<2.0",
@@ -21,13 +21,24 @@ voice = [
     "sounddevice>=0.4.6,<1.0",
     "pyttsx3>=2.90,<3.0",
     "keyboard>=0.13.5,<1.0",
+    "edge-tts>=6.1.12,<8.0",
 ]
 twitch = [
     "websockets>=13,<16",
 ]
+dev = [
+    "pytest>=8.0,<10.0",
+]
 
 [project.scripts]
+rooki = "rooki.app:main"
+rooki-setup = "rooki.setup_wizard:main"
+rooki-play = "rooki.practice_board:main"
+rooki-vision = "rooki.vision:main"
 rooki-check = "rooki.diagnostics:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+rooki = ["assets/avatar/*.png"]

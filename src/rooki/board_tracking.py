@@ -1,11 +1,11 @@
-"""Temporal validation and one-ply turn inference for screenshot-derived positions."""
+"""Temporal validation and one-ply/two-ply turn inference for screenshot-derived positions."""
 from __future__ import annotations
 
 import chess
 
 
 class StableBoardTracker:
-    """Require repeated board frames and infer turn from legal one-ply transitions.
+    """Require repeated board frames and infer turn from legal transitions.
 
     A screenshot does not contain a side-to-move marker. The first position uses
     the operator-supplied turn; subsequent single-move transitions are inferred
@@ -22,6 +22,9 @@ class StableBoardTracker:
         self._trusted_board: chess.Board | None = None
         self.desynchronized = False
         self.last_error: str | None = None
+        self.last_move: chess.Move | None = None
+        self.last_move_san: str | None = None
+        self.last_transition_plies: int = 0
 
     def reject_candidate(self) -> None:
         """Discard a noisy frame without forgetting the last trusted position."""
@@ -34,6 +37,14 @@ class StableBoardTracker:
         self._trusted_board = None
         self.desynchronized = False
         self.last_error = None
+        self.last_move = None
+        self.last_move_san = None
+        self.last_transition_plies = 0
+
+    def invalidate_for_orientation_flip(self) -> None:
+        """Clear pending candidates after an orientation flip so stale crops cannot merge."""
+        self.reject_candidate()
+        self.last_error = "Board orientation changed; re-verifying consecutive frames."
 
     def restore(self, board: chess.Board) -> None:
         """Restore a previously verified checkpoint before observing the live board."""
@@ -43,6 +54,8 @@ class StableBoardTracker:
         self.reject_candidate()
         self.desynchronized = False
         self.last_error = "Restored from a verified local session checkpoint."
+        self.last_move = board.peek() if board.move_stack else None
+        self.last_transition_plies = 0
 
     def observe(self, board: chess.Board) -> chess.Board | None:
         """Return a defensive board copy after stable recognition and turn inference."""
@@ -64,21 +77,28 @@ class StableBoardTracker:
         if self._trusted_board is None:
             self._trusted_board = board.copy(stack=True)
             self.last_error = None
+            self.last_transition_plies = 0
             return self._trusted_board.copy(stack=True)
 
         if placement == self._trusted_board.board_fen():
             self.last_error = None
+            self.last_transition_plies = 0
             return self._trusted_board.copy(stack=True)
 
-        matches: list[chess.Board] = []
+        matches: list[tuple[chess.Move, str, chess.Board]] = []
         for move in self._trusted_board.legal_moves:
+            san = self._trusted_board.san(move)
             next_board = self._trusted_board.copy(stack=True)
             next_board.push(move)
             if next_board.board_fen() == placement:
-                matches.append(next_board)
+                matches.append((move, san, next_board))
 
         if len(matches) == 1:
-            self._trusted_board = matches[0]
+            move, san, next_board = matches[0]
+            self._trusted_board = next_board
+            self.last_move = move
+            self.last_move_san = san
+            self.last_transition_plies = 1
             self.last_error = None
             return self._trusted_board.copy(stack=True)
 
@@ -86,21 +106,26 @@ class StableBoardTracker:
             # A delayed screenshot may skip the opponent's move and Rooki's
             # reply. Search exactly two plies; accept only a unique resulting
             # position so a missed frame cannot silently invent game history.
-            recovered: list[chess.Board] = []
+            recovered: list[tuple[chess.Move, str, chess.Board]] = []
             for first_move in self._trusted_board.legal_moves:
                 after_first = self._trusted_board.copy(stack=True)
                 after_first.push(first_move)
                 for second_move in after_first.legal_moves:
+                    second_san = after_first.san(second_move)
                     after_second = after_first.copy(stack=True)
                     after_second.push(second_move)
                     if after_second.board_fen() == placement:
-                        recovered.append(after_second)
+                        recovered.append((second_move, second_san, after_second))
                         if len(recovered) > 1:
                             break
                 if len(recovered) > 1:
                     break
             if len(recovered) == 1:
-                self._trusted_board = recovered[0]
+                move, san, next_board = recovered[0]
+                self._trusted_board = next_board
+                self.last_move = move
+                self.last_move_san = san
+                self.last_transition_plies = 2
                 self.desynchronized = False
                 self.last_error = "Recovered a uniquely identifiable two-ply transition."
                 return self._trusted_board.copy(stack=True)
