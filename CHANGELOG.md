@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (v2.4 Candidate — Phase 1: Living Avatar + Event System, Phase 2: Dynamic Personality, Viewer Memory & Stream Director)
+## 2.4.0 — Living Avatar, Audio Lip-Sync, Evil Rooki, Grounded LLM, Viewer Memory & Stream Director
 - **Priority Bounded Event Bus (`core/event_bus.py`):** Upgraded `RookiEvent` (UUID4 `event_id`, monotonic `occurred_at`, `priority`, `expires_at`, `schema_version`, `dedupe_key`, `coalesce_key`, secret/raw-bytes redaction) and `EventBus` (bounded priority queue, coalescing, deduplication, expiry dropping, exception isolation, metrics, graceful shutdown).
 - **Audio-Reactive RMS Lip-Sync (`lipsync.py`, `voice.py`, `avatar_assets.py`, `assets/avatar/rooki_mouth_half.png`):** Replaced fixed 140 ms mouth toggling with 3-state (`closed`, `half_open`, `wide_open`) RMS loudness analysis with EMA smoothing, noise floor, dual-threshold hysteresis, real playback PCM envelope tracking, and immediate reset on stop/interruption/error.
 - **2.5D Avatar Director & Bounded Canvas Effects (`avatar_director.py`, `stream_overlay.py`):** Added validated `AvatarState`, frame-rate-independent `dt`-clamped damped spring physics, capped Canvas particle effects mapped strictly from verified events, hidden-tab pause, `prefers-reduced-motion`, and `?low_effects=1` mode.

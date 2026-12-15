@@ -1,4 +1,4 @@
-# Rooki.exe v2.0 — AI Chess Streamer
+# Rooki.exe v2.4 — Local-First AI Chess Companion & VTuber Studio
 
 > **Every move is a lesson. Every loss is a level up.**
 
