@@ -22,6 +22,13 @@ from .chat_responder import LiveGameContext, OptionalLLMClient, StreamChatRespon
 from .diagnostics import run_checks
 from .memory import RookiMemory
 from .move_selector import DifficultyLevel, PlayingStyle
+from .performance import (
+    PERFORMANCE_PRESETS,
+    apply_performance_preset,
+    detect_hardware,
+    get_performance_preset,
+    recommend_performance_preset,
+)
 from .personality import RookiPersonality
 from .practice_board import THEMES as BOARD_THEMES, TIME_CONTROLS
 from .personality_profiles import ProfileManager
@@ -68,9 +75,13 @@ class RookiControlCenter:
             state = OverlayState()
             state.update(
                 status="Live Preview",
-                message="Hey chat! Rooki's 2D Anime VTuber overlay is online!",
+                message="Hey chat! Rooki's 2.5D Anime VTuber overlay is online!",
                 mood="happy",
                 emotion="amused",
+                low_effects=self.settings.low_effects_mode,
+                reduced_motion=self.settings.reduced_motion,
+                potato_mode=self.settings.potato_mode,
+                overlay_target_fps=self.settings.overlay_target_fps,
             )
             server = create_overlay_server(state, port=port)
             threading.Thread(
@@ -145,9 +156,13 @@ class RookiControlCenter:
         from tkinter import filedialog, messagebox, ttk
 
         root = tk.Tk()
-        root.title("Rooki.exe — AI Chess Companion & Streamer Studio")
-        root.geometry("940x760")
-        root.minsize(840, 680)
+        root.title("Rooki.exe v2.4 — AI Chess Companion & VTuber Studio")
+        sw = root.winfo_screenwidth()
+        sh = root.winfo_screenheight()
+        win_w = min(980, max(760, sw - 40))
+        win_h = min(760, max(540, sh - 70))
+        root.geometry(f"{win_w}x{win_h}")
+        root.minsize(min(720, win_w), min(500, win_h))
         root.configure(bg="#12161f")
 
         style = ttk.Style()
@@ -158,7 +173,7 @@ class RookiControlCenter:
         style.configure("TNotebook", background="#12161f", borderwidth=0)
         style.configure(
             "TNotebook.Tab", background="#1e2533", foreground="#dbe4f2",
-            padding=(13, 8), font=("Segoe UI", 9, "bold"),
+            padding=(12, 8), font=("Segoe UI", 9, "bold"),
         )
         style.map(
             "TNotebook.Tab",
@@ -173,7 +188,7 @@ class RookiControlCenter:
         icon_path = AVATAR_ASSETS_DIR / "rooki_icon.png"
         if icon_path.is_file():
             try:
-                header_icon_img = load_smooth_tk_image(icon_path, 56, tk)
+                header_icon_img = load_smooth_tk_image(icon_path, 52, tk)
                 icon_lbl = tk.Label(header, image=header_icon_img, bg="#19132b", bd=0)
                 icon_lbl.image = header_icon_img  # type: ignore[attr-defined]
                 icon_lbl.pack(side="left", padx=(0, 10))
@@ -183,10 +198,10 @@ class RookiControlCenter:
         title_box.pack(side="left")
         tk.Label(
             title_box, text="♟  ROOKI.exe  —  AI Chess & VTuber Studio",
-            bg="#19132b", fg="#ffffff", font=("Segoe UI", 14, "bold"), anchor="w",
+            bg="#19132b", fg="#ffffff", font=("Segoe UI", 13, "bold"), anchor="w",
         ).pack(anchor="w")
         tk.Label(
-            title_box, text="Easy 1-click Solo Play  •  OBS 2D Anime VTuber  •  Twitch / YouTube / Kick Chat",
+            title_box, text="1-Click Solo / Stream  •  Potato-PC Ready  •  Expressive Human Voice & 2.5D VTuber",
             bg="#19132b", fg="#c4b5fd", font=("Segoe UI", 8), anchor="w",
         ).pack(anchor="w")
 
@@ -195,10 +210,18 @@ class RookiControlCenter:
         has_cal = bool(self.settings.samples_paths and Path(self.settings.samples_paths[0]).is_file())
         cal_pill_var = tk.StringVar(value=("✓ Board Calibrated" if has_cal else "○ Not Calibrated"))
         voice_pill_var = tk.StringVar(
-            value=("✨ Neural Voice" if edge_tts_available() else "🎀 Cute Pitch Voice")
+            value=("✨ Expressive Neural" if edge_tts_available() else "🎙 Warm Human Voice")
         )
+        perf_preset_obj = get_performance_preset(self.settings.performance_preset)
+        perf_pill_var = tk.StringVar(value=perf_preset_obj.label)
         obs_pill_var = tk.StringVar(value="○ OBS Off")
 
+        perf_pill = tk.Label(
+            pills_box, textvariable=perf_pill_var,
+            bg=("#92400e" if self.settings.potato_mode else "#1e3a5f"), fg="#fef3c7",
+            font=("Segoe UI", 8, "bold"), padx=8, pady=3,
+        )
+        perf_pill.pack(side="left", padx=3)
         cal_pill = tk.Label(
             pills_box, textvariable=cal_pill_var,
             bg=("#14532d" if has_cal else "#334155"), fg="#e2e8f0",
@@ -216,18 +239,42 @@ class RookiControlCenter:
         obs_pill.pack(side="left", padx=(3, 0))
 
         notebook = ttk.Notebook(root)
-        notebook.pack(fill="both", expand=True, padx=12, pady=8)
+        notebook.pack(fill="both", expand=True, padx=10, pady=6)
 
-        tab_play = tk.Frame(notebook, bg="#161b26", padx=14, pady=12)
-        tab_studio = tk.Frame(notebook, bg="#161b26", padx=14, pady=12)
-        tab_chat = tk.Frame(notebook, bg="#161b26", padx=14, pady=10)
-        tab_setup = tk.Frame(notebook, bg="#161b26", padx=14, pady=12)
-        tab_health = tk.Frame(notebook, bg="#161b26", padx=14, pady=12)
-        notebook.add(tab_play, text="  🏠 Play & Vision  ")
-        notebook.add(tab_studio, text="  🎬 OBS & VTuber Studio  ")
-        notebook.add(tab_chat, text="  💬 Stream Chat  ")
-        notebook.add(tab_setup, text="  ⚙ Setup & Voice  ")
-        notebook.add(tab_health, text="  🩺 Health & Memory  ")
+        def _make_scrollable_tab(nb, title: str, *, pad_x: int = 12, pad_y: int = 10):
+            outer = tk.Frame(nb, bg="#161b26")
+            canvas = tk.Canvas(outer, bg="#161b26", highlightthickness=0, bd=0)
+            vbar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+            inner = tk.Frame(canvas, bg="#161b26", padx=pad_x, pady=pad_y)
+            win_id = canvas.create_window((0, 0), window=inner, anchor="nw")
+            canvas.configure(yscrollcommand=vbar.set)
+            canvas.pack(side="left", fill="both", expand=True)
+            vbar.pack(side="right", fill="y")
+
+            def _on_inner_cfg(_e=None) -> None:
+                canvas.configure(scrollregion=canvas.bbox("all"))
+
+            def _on_canvas_cfg(e) -> None:
+                canvas.itemconfigure(win_id, width=e.width)
+
+            def _on_wheel(e) -> None:
+                if canvas.winfo_exists():
+                    delta = -1 * int(e.delta / 120) if e.delta else 0
+                    if delta:
+                        canvas.yview_scroll(delta, "units")
+
+            inner.bind("<Configure>", _on_inner_cfg)
+            canvas.bind("<Configure>", _on_canvas_cfg)
+            canvas.bind("<Enter>", lambda _e: canvas.bind_all("<MouseWheel>", _on_wheel))
+            canvas.bind("<Leave>", lambda _e: canvas.unbind_all("<MouseWheel>"))
+            nb.add(outer, text=title)
+            return inner
+
+        tab_play = _make_scrollable_tab(notebook, "  🏠 Play & Vision  ")
+        tab_studio = _make_scrollable_tab(notebook, "  🎬 OBS & VTuber Studio  ")
+        tab_chat = _make_scrollable_tab(notebook, "  💬 Stream Chat  ", pad_y=8)
+        tab_setup = _make_scrollable_tab(notebook, "  ⚙ Setup & Voice  ")
+        tab_health = _make_scrollable_tab(notebook, "  🩺 Health & Memory  ")
 
         status_bar_var = tk.StringVar(
             value="Ready — Pick 'Play Solo' for casual chess, or 'Go Live Stream Chess' / OBS Studio for streaming!"
@@ -264,8 +311,128 @@ class RookiControlCenter:
                 obs_pill_var.set("○ OBS Off")
                 obs_pill.configure(bg="#334155", fg="#e2e8f0")
 
-        # ── TAB 1: PLAY & VISION (EFFORTLESS FOR BOTH SOLO & STREAMERS) ───────
-        quick_card = tk.Frame(tab_play, bg="#1f2736", padx=14, pady=12)
+        # ── TAB 1: PLAY & VISION (EFFORTLESS FOR SOLO, STREAMERS & POTATO PCs) ─
+        hw_info = detect_hardware()
+        rec_preset = recommend_performance_preset(hw_info)
+        perf_card = tk.Frame(
+            tab_play, bg="#1b2333", padx=14, pady=9,
+            highlightthickness=1, highlightbackground="#2b3852",
+        )
+        perf_card.pack(fill="x", pady=(0, 10))
+        perf_top = tk.Frame(perf_card, bg="#1b2333")
+        perf_top.pack(fill="x")
+        tk.Label(
+            perf_top,
+            text=f"⚡ QUICK SETUP & PC PERFORMANCE  ({hw_info.summary} • Recommended: {rec_preset.label})",
+            bg="#1b2333", fg="#fde68a", font=("Segoe UI", 8, "bold"), anchor="w",
+        ).pack(side="left")
+        perf_desc_var = tk.StringVar(value=get_performance_preset(self.settings.performance_preset).description)
+        perf_btns_row = tk.Frame(perf_card, bg="#1b2333")
+        perf_btns_row.pack(fill="x", pady=(6, 4))
+        preset_buttons: dict[str, tk.Button] = {}
+
+        def _apply_preset_ui(preset_key: str) -> None:
+            applied = apply_performance_preset(self.settings, preset_key, hw=hw_info)
+            self.settings.save()
+            perf_pill_var.set(applied.label)
+            perf_pill.configure(bg=("#92400e" if applied.potato_mode else "#1e3a5f"))
+            perf_desc_var.set(applied.description)
+            for k, b in preset_buttons.items():
+                active = k == applied.name
+                b.configure(
+                    bg=("#b45309" if (active and k == "potato") else ("#2563eb" if active else "#2a3447")),
+                    fg="#ffffff" if active else "#cbd5e1",
+                )
+            if self._preview_overlay_state is not None:
+                self._preview_overlay_state.update(
+                    low_effects=self.settings.low_effects_mode,
+                    potato_mode=self.settings.potato_mode,
+                    overlay_target_fps=self.settings.overlay_target_fps,
+                )
+            try:
+                low_fx_var.set(self.settings.low_effects_mode)
+                hide_prev_var.set(self.settings.hide_preview)
+                refresh_obs_urls()
+            except Exception:
+                pass
+            status_bar_var.set(
+                f"Applied {applied.label}: {applied.stockfish_threads}T/{applied.stockfish_hash_mb}MB engine, "
+                f"{applied.vision_fps} FPS vision, {applied.overlay_target_fps} FPS OBS!"
+            )
+
+        def _one_click_auto_setup() -> None:
+            found_sf = discover_stockfish()
+            found_vosk = discover_vosk_model()
+            found_profs = discover_sample_profiles()
+            if found_sf is not None:
+                self.settings.stockfish_path = str(found_sf)
+                try:
+                    sf_var.set(str(found_sf))
+                except Exception:
+                    pass
+            if found_vosk is not None:
+                self.settings.vosk_model_path = str(found_vosk)
+                try:
+                    vosk_var.set(str(found_vosk))
+                except Exception:
+                    pass
+            if found_profs:
+                self.settings.samples_paths = [str(found_profs[0])]
+                try:
+                    profile_var.set(str(found_profs[0]))
+                    cal_pill_var.set("✓ Board Calibrated")
+                    cal_pill.configure(bg="#14532d")
+                except Exception:
+                    pass
+            if not Path(".env").is_file() and Path(".env.example").is_file():
+                try:
+                    Path(".env").write_text(Path(".env.example").read_text(encoding="utf-8"), encoding="utf-8")
+                except OSError:
+                    pass
+            applied = apply_performance_preset(self.settings, "auto", hw=hw_info)
+            self.settings.save()
+            _apply_preset_ui(applied.name)
+            summary_lines = [
+                f"• Hardware: {hw_info.summary} -> {applied.label}",
+                f"• Chess Engine: {'Stockfish Ready' if found_sf else 'Local Strategy Ready (no Stockfish needed)'}",
+                f"• Voice: {'Expressive Neural TTS Ready' if edge_tts_available() else 'Warm Local Human Voice Ready'}",
+                f"• Offline Mic Commands (Vosk): {'Found' if found_vosk else 'Optional (not required)'}",
+                f"• Vision Calibration: {found_profs[0].name if found_profs else 'Optional (instant Solo Play needs zero calibration!)'}",
+            ]
+            messagebox.showinfo("1-Click Auto-Setup Complete!", "\n".join(summary_lines))
+
+        for pk, plabel in (
+            ("potato", "🥔 Potato PC"),
+            ("balanced", "⚖ Balanced"),
+            ("studio", "🚀 Studio Ultra"),
+        ):
+            is_cur = self.settings.performance_preset == pk
+            btn = tk.Button(
+                perf_btns_row, text=plabel, command=lambda k=pk: _apply_preset_ui(k),
+                bg=("#b45309" if (is_cur and pk == "potato") else ("#2563eb" if is_cur else "#2a3447")),
+                fg="#ffffff" if is_cur else "#cbd5e1",
+                relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
+            )
+            btn.pack(side="left", padx=(0, 6))
+            preset_buttons[pk] = btn
+
+        tk.Button(
+            perf_btns_row, text="✨ Auto-Detect PC", command=lambda: _apply_preset_ui("auto"),
+            bg="#334155", fg="#e2e8f0", relief="flat", padx=9, pady=4, font=("Segoe UI", 8, "bold"),
+        ).pack(side="left", padx=(0, 8))
+        tk.Button(
+            perf_btns_row, text="⚡ 1-Click Auto-Setup", command=_one_click_auto_setup,
+            bg="#15803d", fg="#ffffff", relief="flat", padx=12, pady=4, font=("Segoe UI", 8, "bold"),
+        ).pack(side="right")
+        tk.Label(
+            perf_card, textvariable=perf_desc_var, bg="#1b2333", fg="#94a3b8",
+            font=("Segoe UI", 8), anchor="w", justify="left",
+        ).pack(fill="x")
+
+        quick_card = tk.Frame(
+            tab_play, bg="#1f2736", padx=14, pady=12,
+            highlightthickness=1, highlightbackground="#2c384e",
+        )
         quick_card.pack(fill="x", pady=(0, 10))
         tk.Label(
             quick_card, text="INSTANT CHESS — WORKS FOR CASUAL SOLO PLAY OR LIVE STREAMING",
@@ -635,15 +802,24 @@ class RookiControlCenter:
             p = self.settings.obs_overlay_port
             th = obs_theme_var.get()
             bth = board_theme_var.get()
-            low_qs = "?low_effects=1" if low_fx_var.get() else ""
-            qs = "" if th == "neon" else f"?theme={th}"
-            if low_fx_var.get():
-                qs = f"{qs}&low_effects=1" if qs else "?low_effects=1"
+            q_avatar: list[str] = []
+            q_overlay: list[str] = []
+            if th != "neon":
+                q_overlay.append(f"theme={th}")
+            if self.settings.potato_mode:
+                q_avatar.append("potato=1")
+                q_overlay.append("potato=1")
+            elif low_fx_var.get():
+                q_avatar.append("low_effects=1")
+                q_overlay.append("low_effects=1")
+            a_qs = ("?" + "&".join(q_avatar)) if q_avatar else ""
+            o_qs = ("?" + "&".join(q_overlay)) if q_overlay else ""
+            c_qs = "" if th == "neon" else f"?theme={th}"
             bqs = "" if bth == "lichess_wood" else f"?theme={bth}"
-            url_vars["avatar"].set(f"http://127.0.0.1:{p}/avatar{low_qs}")
-            url_vars["overlay"].set(f"http://127.0.0.1:{p}/overlay{qs}")
+            url_vars["avatar"].set(f"http://127.0.0.1:{p}/avatar{a_qs}")
+            url_vars["overlay"].set(f"http://127.0.0.1:{p}/overlay{o_qs}")
             url_vars["board"].set(f"http://127.0.0.1:{p}/board{bqs}")
-            url_vars["captions"].set(f"http://127.0.0.1:{p}/captions{qs}")
+            url_vars["captions"].set(f"http://127.0.0.1:{p}/captions{c_qs}")
 
         obs_theme_combo.bind("<<ComboboxSelected>>", refresh_obs_urls)
         refresh_obs_urls()
@@ -973,6 +1149,7 @@ class RookiControlCenter:
                 return
             args = [
                 "--floating-controls",
+                "--fps", str(self.settings.vision_fps),
                 "--mode", mode_var.get(),
                 "--style", style_var.get(),
                 "--orientation", orient_var.get(),

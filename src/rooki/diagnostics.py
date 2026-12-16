@@ -101,11 +101,21 @@ def run_checks(
     else:
         checks.append(Check("2D VTuber avatar", "WARN", "some avatar sprite PNGs are missing in assets/avatar"))
 
-    # Living Avatar & v2.4 Subsystem Readiness
+    # Living Avatar & v2.4 Subsystem Readiness + Hardware/Performance Preset
+    from .performance import detect_hardware, get_performance_preset
     from .settings import RookiSettings
 
     v24_settings = RookiSettings.load()
     cfg_issues = v24_settings.validate()
+    hw = detect_hardware()
+    preset = get_performance_preset(v24_settings.performance_preset)
+    checks.append(
+        Check(
+            "Hardware & Preset",
+            "OK",
+            f"{hw.summary} | preset={preset.name} (engine {v24_settings.stockfish_threads}T/{v24_settings.stockfish_hash_mb}MB, vision {v24_settings.vision_fps}fps, OBS {v24_settings.overlay_target_fps}fps)",
+        )
+    )
     checks.append(
         Check(
             "Living Avatar & Director",

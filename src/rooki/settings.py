@@ -69,7 +69,12 @@ class RookiSettings:
     llm_max_output_chars: int = 350
     llm_max_concurrent_requests: int = 1
     llm_offline_fallback: bool = True
-    # v2.4 Living Avatar & Audio-Reactive Lip-Sync
+    # v2.4 Living Avatar & Audio-Reactive Lip-Sync + Potato PC Performance Profile
+    performance_preset: str = "balanced"
+    potato_mode: bool = False
+    vision_fps: int = 10
+    overlay_target_fps: int = 60
+    board_supersample: int = 2
     audio_lipsync_enabled: bool = True
     rms_publish_hz: int = 25
     low_effects_mode: bool = False
@@ -94,6 +99,18 @@ class RookiSettings:
     def validate(self) -> list[str]:
         """Validate ranges at startup, clamping out-of-range values to safe bounds."""
         issues: list[str] = []
+        if self.performance_preset not in {"potato", "balanced", "studio"}:
+            issues.append(f"performance_preset={self.performance_preset!r} reset to 'balanced'")
+            self.performance_preset = "balanced"
+        if not (3 <= self.vision_fps <= 30):
+            issues.append(f"vision_fps={self.vision_fps} clamped to [3, 30]")
+            self.vision_fps = max(3, min(30, int(self.vision_fps)))
+        if not (12 <= self.overlay_target_fps <= 60):
+            issues.append(f"overlay_target_fps={self.overlay_target_fps} clamped to [12, 60]")
+            self.overlay_target_fps = max(12, min(60, int(self.overlay_target_fps)))
+        if not (1 <= self.board_supersample <= 3):
+            issues.append(f"board_supersample={self.board_supersample} clamped to [1, 3]")
+            self.board_supersample = max(1, min(3, int(self.board_supersample)))
         if not (10 <= self.rms_publish_hz <= 60):
             issues.append(f"rms_publish_hz={self.rms_publish_hz} clamped to [10, 60]")
             self.rms_publish_hz = max(10, min(60, int(self.rms_publish_hz)))

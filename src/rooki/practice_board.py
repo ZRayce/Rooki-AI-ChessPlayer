@@ -175,9 +175,11 @@ def compute_captured_material(board: chess.Board) -> tuple[str, str, int]:
     return "".join(white_captured), "".join(black_captured), white_mat - black_mat
 
 
-def _build_smooth_piece_sprites(theme: BoardTheme, cell_size: int, tk_mod) -> dict[tuple[bool, int], object]:
-    """Render 3x supersampled anti-aliased transparent piece sprites with soft shadows."""
-    ss = 3
+def _build_smooth_piece_sprites(
+    theme: BoardTheme, cell_size: int, tk_mod, *, supersample: int = 2
+) -> dict[tuple[bool, int], object]:
+    """Render anti-aliased transparent piece sprites (1x crisp on Potato PCs, 2x-3x supersampled otherwise)."""
+    ss = max(1, min(3, int(supersample)))
     hi = cell_size * ss
     sprites: dict[tuple[bool, int], object] = {}
     for color in (chess.WHITE, chess.BLACK):
@@ -573,6 +575,8 @@ class PracticeBoardApp:
             self.overlay_state.update(
                 low_effects=self.settings.low_effects_mode,
                 reduced_motion=self.settings.reduced_motion,
+                potato_mode=self.settings.potato_mode,
+                overlay_target_fps=self.settings.overlay_target_fps,
             )
             self.avatar_director._overlay = self.overlay_state
             self.profile_manager.bind(overlay_state=self.overlay_state)
@@ -691,10 +695,15 @@ class PracticeBoardApp:
         )
         root.title(f"Rooki.exe — {title_mode} Chessboard")
         root.configure(bg="#141820")
-        root.geometry("1040x730")
-        root.minsize(880, 650)
+        sw = root.winfo_screenwidth()
+        sh = root.winfo_screenheight()
+        win_w = min(1040, max(760, sw - 40))
+        win_h = min(730, max(560, sh - 70))
+        root.geometry(f"{win_w}x{win_h}")
+        root.minsize(min(760, win_w), min(540, win_h))
 
-        board_size = 608
+        # Auto-fit board cleanly on 720p/768p budget laptops without clipping clocks or buttons
+        board_size = min(608, max(432, ((win_h - 130) // 8) * 8))
         main = tk.Frame(root, bg="#141820")
         main.pack(fill="both", expand=True, padx=14, pady=10)
 
@@ -747,7 +756,10 @@ class PracticeBoardApp:
                 theme_obj = THEMES.get(theme_key, THEMES["classic"])
                 try:
                     piece_sprite_cache[theme_key] = _build_smooth_piece_sprites(
-                        theme_obj, round(board_size / 8.0), tk
+                        theme_obj,
+                        round(board_size / 8.0),
+                        tk,
+                        supersample=self.settings.board_supersample,
                     )
                 except Exception:
                     piece_sprite_cache[theme_key] = {}
@@ -1743,7 +1755,10 @@ class PracticeBoardApp:
                 if speaking != avatar_tick_state["glow"]:
                     avatar_tick_state["glow"] = speaking
                     vtuber_card.configure(highlightbackground=("#e879f9" if speaking else "#7c3aed"))
-            root.after(50 if self._is_speaking else 140, _tick_avatar)
+            if self.settings.potato_mode:
+                root.after(110 if self._is_speaking else 260, _tick_avatar)
+            else:
+                root.after(50 if self._is_speaking else 140, _tick_avatar)
 
         if avatar_lbl is not None:
             root.after(140, _tick_avatar)

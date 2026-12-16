@@ -13,10 +13,13 @@ if not exist ".venv\Scripts\python.exe" (
         exit /b 1
     )
 ) else (
-    ".venv\Scripts\python.exe" -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('edge_tts') else 1)" >nul 2>&1
-    if errorlevel 1 (
-        echo Installing Microsoft Neural Anime Girl Voice ^(edge-tts^)...
-        ".venv\Scripts\python.exe" -m pip install -q edge-tts >nul 2>&1
+    if not exist ".venv\.edge_tts_checked" (
+        ".venv\Scripts\python.exe" -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('edge_tts') else 1)" >nul 2>&1
+        if errorlevel 1 (
+            echo Checking optional Expressive Human Neural Voice ^(edge-tts^)...
+            ".venv\Scripts\python.exe" -m pip install -q --retries 1 --timeout 4 edge-tts >nul 2>&1
+        )
+        type nul > ".venv\.edge_tts_checked"
     )
 )
 

@@ -23,12 +23,14 @@ from .avatar_assets import ALLOWED_AVATAR_FILES as _ALLOWED_AVATAR_FILES, AVATAR
 _VTUBER_STAGE_JS = """
 const faces={happy:"🌸",excited:"✨",curious:"👀",dramatic:"⚡",smug:"😏",victory:"👑",heartbreak:"🥺",shy:"🌷",angry:"💢"};
 let isBlinking = false;
-let latestState = { emotion: 'amused', mood: 'happy', avatar_state: 'idle', lip_mouth: 'closed', lip_rms: 0, active_effects: [], profile: 'normal', avatar_zoom: 1.0, low_effects: false, reduced_motion: false };
+let latestState = { emotion: 'amused', mood: 'happy', avatar_state: 'idle', lip_mouth: 'closed', lip_rms: 0, active_effects: [], profile: 'normal', avatar_zoom: 1.0, low_effects: false, reduced_motion: false, potato_mode: false, overlay_target_fps: 60 };
 const urlParams = new URLSearchParams(window.location.search);
 const urlLowEffects = urlParams.get('low_effects') === '1' || urlParams.get('low_effects') === 'true';
+const urlPotato = urlParams.get('potato') === '1' || urlParams.get('potato') === 'true';
 const mediaReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const MAX_PARTICLES_FULL = 80;
 const MAX_PARTICLES_LOW = 24;
+const MAX_PARTICLES_POTATO = 12;
 const particles = [];
 const rings = [];
 const spawnedEffects = new Set();
@@ -42,6 +44,7 @@ const spring = {
   zoom: 1, vzoom: 0
 };
 let lastRafTs = performance.now();
+let lastRenderTs = 0;
 let prevRms = 0;
 let lastEmotionKey = '';
 let nodSide = 1;
@@ -158,12 +161,21 @@ function triggerEmotionImpulse(key) {
 
 function stepAnimation(ts) {
   try {
+    const potato = urlPotato || !!(latestState && latestState.potato_mode);
+    const targetFps = potato ? 24 : Math.max(12, Math.min(60, Number((latestState && latestState.overlay_target_fps) || 60)));
+    const minFrameMs = 1000.0 / targetFps;
+    if (lastRenderTs && (ts - lastRenderTs) < (minFrameMs - 1.5)) {
+      requestAnimationFrame(stepAnimation);
+      return;
+    }
+    lastRenderTs = ts;
     const rawDt = (ts - lastRafTs) / 1000.0;
     lastRafTs = ts;
     // Clamp extreme dt after tab suspension / OBS browser stall
     const dt = Math.max(0, Math.min(0.05, rawDt));
     const reduced = mediaReduced || !!(latestState && latestState.reduced_motion);
-    const lowFx = urlLowEffects || !!(latestState && latestState.low_effects);
+    const lowFx = potato || urlLowEffects || !!(latestState && latestState.low_effects);
+    document.body.classList.toggle('potato', potato);
     if (!document.hidden && !reduced) {
       const rig = document.getElementById('rookiRig') || document.getElementById('rookiImg');
       const speaking = latestState && latestState.avatar_state === 'speaking';
@@ -236,10 +248,10 @@ function stepAnimation(ts) {
         rig.style.transform = `translate3d(${spring.x.toFixed(2)}px, ${spring.y.toFixed(2)}px, 0) perspective(880px) rotateX(${spring.rotX.toFixed(2)}deg) rotateY(${spring.rotY.toFixed(2)}deg) rotateZ(${spring.rotZ.toFixed(2)}deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
       }
 
-      // Subtle ambient atmosphere motes (starlight in Normal, crimson embers in Evil)
-      const cap = lowFx ? MAX_PARTICLES_LOW : MAX_PARTICLES_FULL;
+      // Subtle ambient atmosphere motes (skipped completely in Potato mode to save CPU/GPU!)
+      const cap = potato ? MAX_PARTICLES_POTATO : (lowFx ? MAX_PARTICLES_LOW : MAX_PARTICLES_FULL);
       const ambInterval = lowFx ? 1.8 : 0.75;
-      if ((t - lastAmbientSpawn) > ambInterval && particles.length < Math.floor(cap * 0.45)) {
+      if (!potato && (t - lastAmbientSpawn) > ambInterval && particles.length < Math.floor(cap * 0.45)) {
         lastAmbientSpawn = t;
         particles.push({
           x: 0.12 + Math.random() * 0.76,
@@ -467,6 +479,8 @@ text-shadow:0 2px 6px #000;transition:opacity .2s;pointer-events:none;z-index:5}
 @keyframes sigh{{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(3px) scaleY(.985)}}}}
 @keyframes shySway{{0%,100%{{transform:rotate(-1.8deg) translateY(0)}}50%{{transform:rotate(1.8deg) translateY(-2px)}}}}
 @media(prefers-reduced-motion:reduce){{.vtuber-stage img,.wave i{{animation:none!important}}}}
+body.potato .panel{{backdrop-filter:none!important;box-shadow:none!important}}
+body.potato .rooki-rig img{{filter:none!important}}
 </style></head>
 <body><section class="panel" aria-live="polite">
 <div class="vtuber-stage" id="vtuberStage">
@@ -552,10 +566,11 @@ async function refresh(){{
   if(state.level_badge){{lvlEl.style.display='inline-block';lvlEl.textContent=state.level_badge;}}
   else{{lvlEl.style.display='none';}}
   applyVTuber(state);
-  setTimeout(refresh, state.avatar_state==='speaking' ? 50 : 220);
+  const isPot = urlPotato || !!state.potato_mode;
+  setTimeout(refresh, state.avatar_state==='speaking' ? (isPot ? 110 : 50) : (isPot ? 420 : 220));
   return;
  }}catch(_error){{}}
- setTimeout(refresh, 240);
+ setTimeout(refresh, 280);
 }}
 refresh();
 </script></body></html>
@@ -587,6 +602,7 @@ text-shadow:0 4px 12px #000;transition:opacity .2s;z-index:5}}
 @keyframes talkBounce{{from{{transform:translateY(0) scale(1)}}to{{transform:translateY(-8px) scale(1.028)}}}}
 @keyframes happyPop{{from{{transform:translateY(0) rotate(-2.2deg) scale(1)}}to{{transform:translateY(-10px) rotate(2.2deg) scale(1.045)}}}}
 @keyframes shockShake{{0%,100%{{transform:translateX(0)}}25%{{transform:translateX(-6px)}}75%{{transform:translateX(6px)}}}}
+body.potato .rooki-rig img{{filter:none!important}}
 </style></head><body>
 <div class="vtuber-stage" id="vtuberStage" data-rooki-svg="rookiSvg">
   <div class="rooki-rig" id="rookiRig">
@@ -600,8 +616,8 @@ text-shadow:0 4px 12px #000;transition:opacity .2s;z-index:5}}
 {_VTUBER_STAGE_JS}
 async function refresh(){{
   if(document.hidden){{setTimeout(refresh,450);return;}}
-  try{{const r=await fetch('/state',{{cache:'no-store'}});if(r.ok){{const s=await r.json();applyVTuber(s);setTimeout(refresh,s.avatar_state==='speaking'?50:220);return;}}}}catch(e){{}}
-  setTimeout(refresh,240);
+  try{{const r=await fetch('/state',{{cache:'no-store'}});if(r.ok){{const s=await r.json();applyVTuber(s);const p=urlPotato||!!s.potato_mode;setTimeout(refresh,s.avatar_state==='speaking'?(p?110:50):(p?420:220));return;}}}}catch(e){{}}
+  setTimeout(refresh,280);
 }}
 refresh();
 </script></body></html>
@@ -741,6 +757,8 @@ class OverlayState:
             "aura": "none",
             "low_effects": False,
             "reduced_motion": False,
+            "potato_mode": False,
+            "overlay_target_fps": 60,
             "turn": "",
             "last_move": "",
             "rooki_move": "",
@@ -778,6 +796,8 @@ class OverlayState:
         aura: str | None = None,
         low_effects: bool | None = None,
         reduced_motion: bool | None = None,
+        potato_mode: bool | None = None,
+        overlay_target_fps: int | None = None,
         turn: str | None = None,
         last_move: str | None = None,
         rooki_move: str | None = None,
@@ -830,6 +850,10 @@ class OverlayState:
                 self._state["low_effects"] = bool(low_effects)
             if reduced_motion is not None:
                 self._state["reduced_motion"] = bool(reduced_motion)
+            if potato_mode is not None:
+                self._state["potato_mode"] = bool(potato_mode)
+            if overlay_target_fps is not None:
+                self._state["overlay_target_fps"] = max(12, min(60, int(overlay_target_fps)))
             if turn is not None:
                 self._state["turn"] = str(turn)[:20]
             if last_move is not None:

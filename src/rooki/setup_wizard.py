@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 
 from .diagnostics import run_checks
+from .performance import apply_performance_preset, detect_hardware
 from .settings import (
     RookiSettings,
     discover_sample_profiles,
@@ -32,10 +33,13 @@ def run_setup(*, interactive: bool = True) -> RookiSettings:
         print("[OK] Created .env from .env.example (local only; ignored by Git).")
 
     settings = RookiSettings.load()
+    hw = detect_hardware()
+    preset = apply_performance_preset(settings, "auto", hw=hw)
     sf = discover_stockfish(settings.stockfish_path or None)
     vosk = discover_vosk_model(settings.vosk_model_path or None)
     profiles = discover_sample_profiles()
 
+    print(f"[INFO] Hardware detected  : {hw.summary} -> {preset.label}")
     print(f"[INFO] Stockfish detected : {sf if sf else 'Not found yet (optional; local strategy works without it)'}")
     print(f"[INFO] Vosk model detected: {vosk if vosk else 'Not found yet (optional; needed only for voice commands)'}")
     print(f"[INFO] Piece profiles     : {len(profiles)} found")

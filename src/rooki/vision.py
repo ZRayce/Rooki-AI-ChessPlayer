@@ -497,7 +497,11 @@ def run_live_preview(
 
     personality = RookiPersonality(memory=memory)
     scheduler = CommentaryScheduler(min_ambient_interval=2.5)
-    sf_engine = StockfishEngine(discover_stockfish(stockfish_path))
+    sf_engine = StockfishEngine(
+        discover_stockfish(stockfish_path),
+        threads=v24_settings.stockfish_threads,
+        hash_mb=v24_settings.stockfish_hash_mb,
+    )
     move_selector = MoveSelector(
         style=PlayingStyle(style),
         engine=sf_engine if sf_engine.is_available else None,
@@ -511,6 +515,8 @@ def run_live_preview(
             overlay_state.update(
                 low_effects=v24_settings.low_effects_mode,
                 reduced_motion=v24_settings.reduced_motion,
+                potato_mode=v24_settings.potato_mode,
+                overlay_target_fps=v24_settings.overlay_target_fps,
             )
             overlay_server = create_overlay_server(overlay_state, port=overlay_port)
             threading.Thread(
