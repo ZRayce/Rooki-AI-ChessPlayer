@@ -443,7 +443,10 @@ class PracticeBoardApp:
         self.event_bus = EventBus()
         self.commentary_scheduler = CommentaryScheduler()
         self.memory = RookiMemory()
-        self.personality = RookiPersonality(memory=self.memory)
+        self.personality = RookiPersonality(
+            memory=self.memory,
+            commentary_style=self.settings.commentary_style,
+        )
         self.avatar_director = AvatarDirector(
             overlay_state=None,
             low_effects=self.settings.low_effects_mode,
@@ -1263,7 +1266,12 @@ class PracticeBoardApp:
             self.hint_move = None
             before = self.board.copy(stack=False)
             mover_color = self.board.turn
-            line = self.personality.own_move(self.board, selected.move, tactics=selected.tactics)
+            line = self.personality.narrate_verified_move(
+                before,
+                selected.move,
+                by_rooki=True,
+                commentary_style=self.settings.commentary_style,
+            )
             self.board.push(selected.move)
             self._publish_verified_move_events(
                 before, selected.move, self.board, by_rooki=True, tactics=selected.tactics
@@ -1379,7 +1387,14 @@ class PracticeBoardApp:
             self.legal_targets = []
             if mode_var.get() == "vs_rooki":
                 if not self.board.is_game_over():
-                    self._speak(self.personality.opponent_move(san))
+                    self._speak(
+                        self.personality.opponent_move(
+                            san,
+                            board_before=before,
+                            move=move,
+                            commentary_style=self.settings.commentary_style,
+                        )
+                    )
             else:
                 turn_str = "White" if self.board.turn == chess.WHITE else "Black"
                 status_var.set(f"Vision Target • {turn_str} to move (last: {san})")

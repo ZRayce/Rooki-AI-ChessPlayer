@@ -300,6 +300,11 @@ class RookiControlCenter:
         obs_theme_var = tk.StringVar(
             value=self.settings.obs_theme if self.settings.obs_theme in {"neon", "cozy", "minimal"} else "neon"
         )
+        comm_style_var = tk.StringVar(
+            value=self.settings.commentary_style
+            if self.settings.commentary_style in {"entertainer", "balanced", "coach"}
+            else "entertainer"
+        )
 
         def _refresh_obs_badges() -> None:
             running = self._preview_overlay_server is not None
@@ -453,14 +458,19 @@ class RookiControlCenter:
         ).pack(side="left", padx=(4, 10))
         tk.Label(quick_opts, text="Board:", bg="#1f2736", fg="#cbd5e1", font=("Segoe UI", 9)).pack(side="left")
         ttk.Combobox(
-            quick_opts, textvariable=board_theme_var, state="readonly", width=12,
+            quick_opts, textvariable=board_theme_var, state="readonly", width=11,
             values=tuple(BOARD_THEMES.keys()),
-        ).pack(side="left", padx=(4, 10))
+        ).pack(side="left", padx=(4, 8))
+        tk.Label(quick_opts, text="Talk:", bg="#1f2736", fg="#cbd5e1", font=("Segoe UI", 9)).pack(side="left")
+        ttk.Combobox(
+            quick_opts, textvariable=comm_style_var, state="readonly", width=11,
+            values=("entertainer", "balanced", "coach"),
+        ).pack(side="left", padx=(4, 8))
         tk.Checkbutton(
-            quick_opts, text="🔊 Wooden Chess SFX", variable=sfx_var,
+            quick_opts, text="🔊 SFX", variable=sfx_var,
             bg="#1f2736", fg="#e2e8f0", selectcolor="#263144",
             activebackground="#1f2736", activeforeground="#fff", font=("Segoe UI", 9),
-        ).pack(side="left", padx=(4, 0))
+        ).pack(side="left", padx=(2, 0))
 
         quick_btns = tk.Frame(quick_card, bg="#1f2736")
         quick_btns.pack(fill="x")
@@ -1824,6 +1834,8 @@ class RookiControlCenter:
             self.settings.difficulty = diff_var.get()
             self.settings.time_control = clock_var.get()
             self.settings.practice_board_theme = board_theme_var.get()
+            self.settings.commentary_style = comm_style_var.get()
+            self.personality.set_commentary_style(self.settings.commentary_style)
             self.settings.sfx_enabled = sfx_var.get()
             self.settings.obs_theme = obs_theme_var.get()
             self.settings.orientation = orient_var.get()

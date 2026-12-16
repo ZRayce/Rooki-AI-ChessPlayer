@@ -142,9 +142,62 @@ class StableBoardTracker:
         return None
 
     @property
+    def has_pending_candidate(self) -> bool:
+        """True when frame 1 of a new position was seen and frame 2 confirmation is needed ASAP."""
+        return self._candidate_fen is not None and 0 < self._candidate_count < self.required_frames
+
+    @property
     def stable(self) -> bool:
         return self._trusted_board is not None and not self.desynchronized
 
     @property
     def board(self) -> chess.Board | None:
         return self._trusted_board.copy(stack=True) if self.stable else None
+
+
+class BoardMotionDetector:
+    """Ultra-fast 64x64 grayscale board-crop differ (<0.2ms) for real-time move triggers.
+
+    Lets live vision react to piece moves in ~0.12s while avoiding redundant full 64-square
+    recognition when the board pixels haven't changed (saving CPU on potato PCs).
+    """
+
+    def __init__(self, *, diff_threshold: float = 2.4) -> None:
+        self.diff_threshold = max(0.5, float(diff_threshold))
+        self._last_thumb = None
+
+    def reset(self) -> None:
+        self._last_thumb = None
+
+    def _thumbnail(self, frame, region):
+        import cv2
+        import numpy as np
+
+        h, w = frame.shape[:2]
+        x1 = max(0, min(w - 1, int(region.left)))
+        y1 = max(0, min(h - 1, int(region.top)))
+        x2 = max(x1 + 1, min(w, int(region.left + region.width)))
+        y2 = max(y1 + 1, min(h, int(region.top + region.height)))
+        crop = frame[y1:y2, x1:x2]
+        if crop.size == 0:
+            return None
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+        return cv2.resize(gray, (64, 64), interpolation=cv2.INTER_AREA).astype(np.float32)
+
+    def has_changed(self, frame, region) -> bool:
+        """Return True if the board pixels changed noticeably since the last committed scan."""
+        import numpy as np
+
+        thumb = self._thumbnail(frame, region)
+        if thumb is None:
+            return True
+        if self._last_thumb is None:
+            return True
+        mad = float(np.mean(np.abs(thumb - self._last_thumb)))
+        return mad >= self.diff_threshold
+
+    def mark_scanned(self, frame, region) -> None:
+        """Record the thumbnail of the frame that was just recognized."""
+        thumb = self._thumbnail(frame, region)
+        if thumb is not None:
+            self._last_thumb = thumb

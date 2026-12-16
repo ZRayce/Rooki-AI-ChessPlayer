@@ -25,12 +25,12 @@ from .autonomous import position_key
 from .avatar_director import AvatarDirector
 from .board_detection import detect_board_region
 from .board_geometry import BoardRegion, chess_square_to_screen, crop_squares, screen_square_to_chess
-from .board_tracking import StableBoardTracker
+from .board_tracking import BoardMotionDetector, StableBoardTracker
 from .chat_responder import LiveGameContext, StreamChatResponder
-from .chess_understanding import detect_opening
+from .chess_understanding import analyze_move_story, analyze_position_facts, detect_opening
 from .commentary_scheduler import CommentaryPriority, CommentaryScheduler, EmotionState
 from .config import load_env_file
-from .core.event_bus import EventBus, EventKind
+from .core.event_bus import EventBus, EventKind, EventPriority, RookiEvent
 from .core.state_machine import (
     AppState,
     OperatingMode,
@@ -495,7 +495,13 @@ def run_live_preview(
     memory = RookiMemory()
     from .personality import RookiPersonality
 
-    personality = RookiPersonality(memory=memory)
+    personality = RookiPersonality(
+        memory=memory,
+        commentary_style=v24_settings.commentary_style,
+    )
+    motion_detector = BoardMotionDetector()
+    last_eval_white_pawns: float | None = None
+    last_director_tick = 0.0
     scheduler = CommentaryScheduler(min_ambient_interval=2.5)
     sf_engine = StockfishEngine(
         discover_stockfish(stockfish_path),
@@ -1199,8 +1205,24 @@ def run_live_preview(
                         selector.message = f"Auto-bootstrap failed safely: {exc}"
                         print(selector.message)
 
-                if recognizer is not None and selector.region is not None and time.monotonic() - last_recognition >= 0.5:
+                if recognizer is not None and selector.region is not None:
+                    now_rec = time.monotonic()
+                    elapsed_rec = now_rec - last_recognition
+                    fast_interval = 0.12
+                    idle_interval = 0.90 if v24_settings.potato_mode else 0.55
+                    should_scan = (
+                        last_recognition == 0.0
+                        or current_board is None
+                        or (board_tracker.has_pending_candidate and elapsed_rec >= fast_interval)
+                        or (elapsed_rec >= fast_interval and motion_detector.has_changed(frame, selector.region))
+                        or elapsed_rec >= idle_interval
+                    )
+                else:
+                    should_scan = False
+
+                if should_scan and recognizer is not None and selector.region is not None:
                     try:
+                        motion_detector.mark_scanned(frame, selector.region)
                         mapped = list(crop_squares(frame, selector.region, orientation))
                         latest_predictions = recognize_board(mapped, recognizer)
                         uncertain = [sq for sq, pred in latest_predictions.items() if not pred.accepted]
@@ -1268,19 +1290,93 @@ def run_live_preview(
                         ):
                             last_move = stable_board.peek()
                             bot_color = color_for_seat(play_as, orientation)
-                            if previous_trusted.turn != bot_color:
-                                detected_san = previous_trusted.san(last_move)
+                            detected_san = previous_trusted.san(last_move)
+                            mover_is_bot = previous_trusted.turn == bot_color
+                            is_commentary_only = not allows_assisted_moves(operating_mode, stream_chess_mode)
+                            story = analyze_move_story(previous_trusted, last_move)
+
+                            # Publish verified chess facts to EventBus -> live 2.5D AvatarDirector effects!
+                            event_bus.publish(
+                                RookiEvent(
+                                    EventKind.MOVE_VERIFIED,
+                                    "vision",
+                                    payload={
+                                        "san": detected_san,
+                                        "uci": last_move.uci(),
+                                        "capture": story.captured_piece is not None,
+                                        "verified": True,
+                                        "by_rooki": mover_is_bot and not is_commentary_only,
+                                    },
+                                )
+                            )
+                            if story.captured_piece is not None:
+                                event_bus.publish(
+                                    RookiEvent(EventKind.PIECE_CAPTURED, "vision", payload={"san": detected_san, "verified": True})
+                                )
+                            if any(t in {"fork", "free_piece", "pin", "discovered_check"} for t in story.tactics):
+                                event_bus.publish(
+                                    RookiEvent(
+                                        EventKind.TACTIC_DETECTED,
+                                        "vision",
+                                        payload={"verified": True, "brilliant": ("fork" in story.tactics or "discovered_check" in story.tactics)},
+                                    )
+                                )
+                            if story.is_checkmate:
+                                event_bus.publish(
+                                    RookiEvent(
+                                        EventKind.CHECKMATE_DETECTED,
+                                        "vision",
+                                        priority=EventPriority.HIGH,
+                                        payload={"verified": True, "rooki_won": mover_is_bot, "san": detected_san},
+                                    )
+                                )
+                            elif story.is_check:
+                                event_bus.publish(
+                                    RookiEvent(EventKind.CHECK_DETECTED, "vision", payload={"verified": True, "san": detected_san})
+                                )
+
+                            # Update StreamDirector with real verified board summary & revision
+                            facts_now = analyze_position_facts(stable_board)
+                            side_now = "White" if stable_board.turn == chess.WHITE else "Black"
+                            mat_pawns = facts_now.material_white_pawns
+                            mat_lbl = f"White +{mat_pawns}" if mat_pawns > 0 else (f"Black +{abs(mat_pawns)}" if mat_pawns < 0 else "Equal material")
+                            if last_eval_text == "—":
+                                last_eval_text = mat_lbl
+                            stream_director.update_state(
+                                context_revision=stable_board.ply(),
+                                game_uncertain=False,
+                                move_pending=False,
+                                game_phase=facts_now.phase,
+                                verified_position_summary=f"{side_now} to move after {detected_san} ({mat_lbl}).",
+                                profile=profile_manager.active_profile,
+                            )
+
+                            # Narrate BOTH sides in Observe/Analysis/Stream mode, or opponent's moves in Play mode!
+                            if (not mover_is_bot) or is_commentary_only:
                                 event_bus.emit(EventKind.OPPONENT_MOVE_DETECTED, "vision", {"san": detected_san})
                                 if controls is not None:
                                     controls.set_live_data(
                                         detected=detected_san,
+                                        eval=last_eval_text,
                                         history=_format_move_history(stable_board),
                                     )
                                 if overlay_state is not None:
-                                    overlay_state.update(last_move=detected_san)
-                                announce(personality.opponent_move(detected_san))
+                                    win_pct = max(8, min(92, round(50 + mat_pawns * 4)))
+                                    overlay_state.update(
+                                        last_move=detected_san,
+                                        evaluation=last_eval_text,
+                                        eval_white_pct=win_pct,
+                                    )
+                                line = personality.narrate_verified_move(
+                                    previous_trusted,
+                                    last_move,
+                                    by_rooki=False,
+                                    commentary_style=v24_settings.commentary_style,
+                                )
+                                announce(line)
                         current_board = stable_board
                         if stable_board is None:
+                            stream_director.update_state(game_uncertain=True)
                             selector.mouse_armed = False
                             legal_targets = []
                             selector.legal_targets = []
@@ -1400,6 +1496,25 @@ def run_live_preview(
                         position_message = f"Position uncertain: {exc}"
                         event_bus.emit(EventKind.POSITION_REJECTED, "vision", {"reason": str(exc)})
                     last_recognition = time.monotonic()
+
+                # Periodic timed Evil mode expiry & zero-dead-air Stream Director tick
+                now_dir = time.monotonic()
+                if now_dir - last_director_tick >= 2.0:
+                    last_director_tick = now_dir
+                    profile_manager.check_expiry()
+                    if not auto_paused and not emergency_stop.is_triggered:
+                        stream_director.update_state(
+                            tts_busy=(speech.is_speaking if speech is not None else False),
+                            game_uncertain=(current_board is None),
+                            profile=profile_manager.active_profile,
+                        )
+                        dir_dec = stream_director.evaluate()
+                        if dir_dec.submitted:
+                            ready_item = scheduler.next_ready(
+                                is_speaking=(speech.is_speaking if speech is not None else False)
+                            )
+                            if ready_item is not None:
+                                announce(ready_item.text, priority=CommentaryPriority.AMBIENT)
 
                 # Move planning & execution (Practice Automation or Assisted Play)
                 if (

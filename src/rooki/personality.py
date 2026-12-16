@@ -5,6 +5,7 @@ import random
 
 import chess
 
+from .chess_understanding import MoveStory, analyze_move_story
 from .commentary_scheduler import EmotionState, LEGACY_MOOD_TO_EMOTION
 from .personality_profiles import (
     EVIL_PROFILE,
@@ -17,14 +18,28 @@ from .personality_profiles import (
 class RookiPersonality:
     """A cheeky Rook-themed anime VTuber streamer voice with Normal/Evil profiles, memory, and honest uncertainty."""
 
-    def __init__(self, seed: int | None = None, memory=None, profile: PersonalityProfile | None = None) -> None:
+    def __init__(
+        self,
+        seed: int | None = None,
+        memory=None,
+        profile: PersonalityProfile | None = None,
+        commentary_style: str = "entertainer",
+    ) -> None:
         self.rng = random.Random(seed)
         self.memory = memory
         self.profile: PersonalityProfile = profile or NORMAL_PROFILE
+        self.commentary_style = (
+            commentary_style if commentary_style in {"entertainer", "balanced", "coach"} else "entertainer"
+        )
         self._games_seen = 0
         self.mood = "happy"
         self.emotion: EmotionState = EmotionState.AMUSED
         self._last_choice: dict[str, str] = {}
+
+    def set_commentary_style(self, style: str) -> None:
+        clean = (style or "entertainer").strip().lower()
+        if clean in {"entertainer", "balanced", "coach"}:
+            self.commentary_style = clean
 
     @property
     def is_evil(self) -> bool:
@@ -52,6 +67,207 @@ class RookiPersonality:
     def _set_mood(self, mood: str, emotion: EmotionState | None = None) -> None:
         self.mood = mood
         self.emotion = emotion or LEGACY_MOOD_TO_EMOTION.get(mood, EmotionState.NEUTRAL)
+
+    def narrate_verified_move(
+        self,
+        board_before: chess.Board,
+        move: chess.Move,
+        *,
+        by_rooki: bool = False,
+        eval_before_white_pawns: float | None = None,
+        eval_after_white_pawns: float | None = None,
+        commentary_style: str | None = None,
+    ) -> str:
+        """Read verified board facts before & after `move` and narrate in Entertainer, Balanced, or Coach style."""
+        story = analyze_move_story(
+            board_before,
+            move,
+            eval_before_white_pawns=eval_before_white_pawns,
+            eval_after_white_pawns=eval_after_white_pawns,
+        )
+        mode = (commentary_style or self.commentary_style).strip().lower()
+        if mode not in {"entertainer", "balanced", "coach"}:
+            mode = "entertainer"
+        line = (
+            self._narrate_coach(story, by_rooki=by_rooki)
+            if mode == "coach"
+            else self._narrate_entertainer(story, by_rooki=by_rooki, balanced=(mode == "balanced"))
+        )
+        safe = self.safe_line(line)
+        self._moment("rooki_move" if by_rooki else "opponent_move", f"{story.mover_side} played {story.san}")
+        return safe
+
+    def _narrate_coach(self, s: MoveStory, *, by_rooki: bool) -> str:
+        """Clear, grounded, serious board-reading commentary for study & analysis (non-entertainment)."""
+        actor = "I played" if by_rooki else f"{s.mover_side} played"
+        if s.headline == "checkmate":
+            self._set_mood("victory" if by_rooki else "heartbreak", EmotionState.CELEBRATING if by_rooki else EmotionState.DISAPPOINTED)
+            return f"{actor} {s.san} — checkmate! The king has no escape squares."
+        if s.headline == "stalemate":
+            self._set_mood("shy", EmotionState.NEUTRAL)
+            return f"{actor} {s.san}, resulting in stalemate and a drawn game."
+        if s.headline == "blunder":
+            self._set_mood("heartbreak" if by_rooki else "curious", EmotionState.DISAPPOINTED if by_rooki else EmotionState.SURPRISED)
+            if s.hung_own_piece:
+                return f"{actor} {s.san}, leaving the {s.hung_own_piece} undefended — watch for an immediate tactical capture."
+            delta = f" ({s.eval_delta_mover_pawns:+.1f})" if s.eval_delta_mover_pawns is not None else ""
+            return f"{actor} {s.san}, which drops significant advantage{delta}; reassess king safety and loose pieces."
+        if s.headline == "fork" and len(s.fork_targets) >= 2:
+            self._set_mood("excited" if by_rooki else "dramatic", EmotionState.EXCITED if by_rooki else EmotionState.SURPRISED)
+            return f"{actor} {s.san}, creating a fork against the {s.fork_targets[0]} and the {s.fork_targets[1]}."
+        if s.headline == "discovered_check":
+            self._set_mood("dramatic", EmotionState.SURPRISED)
+            return f"{actor} {s.san}, unleashing a discovered check that forces an immediate defensive reply."
+        if s.headline == "promotion" and s.promotion_piece:
+            self._set_mood("excited", EmotionState.CELEBRATING)
+            return f"{actor} {s.san}, promoting the pawn to a {s.promotion_piece} and shifting the {s.phase} decisively."
+        if s.headline == "free_piece" and s.captured_piece:
+            self._set_mood("excited" if by_rooki else "curious", EmotionState.CONFIDENT)
+            return f"{actor} {s.san}, winning an undefended {s.captured_piece} on {s.to_square}."
+        if s.headline == "queen_trade":
+            self._set_mood("curious", EmotionState.THINKING)
+            return f"{actor} {s.san}, trading queens on {s.to_square} and steering the position toward the {s.phase}."
+        if s.headline == "pin":
+            self._set_mood("smug" if by_rooki else "curious", EmotionState.CONFIDENT)
+            return f"{actor} {s.san}, pinning an enemy piece and tying down the opponent's coordination."
+        if s.headline == "castling":
+            self._set_mood("smug", EmotionState.CONFIDENT)
+            return f"{actor} {s.san}, securing king safety and connecting the rooks."
+        if s.headline == "check":
+            self._set_mood("dramatic", EmotionState.SURPRISED)
+            return f"{actor} {s.san} with check, gaining tempo against the enemy king."
+        if s.headline == "capture" and s.captured_piece:
+            self._set_mood("curious", EmotionState.CURIOUS)
+            tail = f" Note the threatened {s.threatened_enemy_piece}." if s.threatened_enemy_piece else ""
+            return f"{actor} {s.san}, capturing the {s.captured_piece} on {s.to_square}.{tail}"
+        if s.headline == "passed_pawn":
+            self._set_mood("curious", EmotionState.CONFIDENT)
+            return f"{actor} {s.san}, pushing the passed pawn to {s.to_square} to create a promotion threat."
+        if s.headline == "rook_open_file":
+            self._set_mood("smug", EmotionState.CONFIDENT)
+            return f"{actor} {s.san}, claiming the open {s.to_square[0]}-file with the rook."
+        if s.headline == "development":
+            self._set_mood("happy", EmotionState.AMUSED)
+            return f"{actor} {s.san}, developing the {s.moved_piece} toward active central squares."
+        self._set_mood("curious", EmotionState.THINKING)
+        if s.threatened_enemy_piece:
+            return f"{actor} {s.san} in the {s.phase}, putting pressure on the {s.threatened_enemy_piece}."
+        return f"{actor} {s.san}, improving the {s.moved_piece}'s placement on {s.to_square} in the {s.phase}."
+
+    def _narrate_entertainer(self, s: MoveStory, *, by_rooki: bool, balanced: bool = False) -> str:
+        """Charismatic, board-grounded streamer commentary (Normal or Evil Rooki)."""
+        evil = self.is_evil
+        if s.headline == "checkmate":
+            if by_rooki:
+                self._set_mood("victory", EmotionState.CELEBRATING)
+                return self._pick("nar_mate_win", [
+                    f"CHECKMATE! {s.san}! Chat, clip that right now — crown stays firmly on my head!",
+                    f"BOOM! {s.san} seals the board! Somebody roll the victory confetti!",
+                ] if not evil else [
+                    f"CHECKMATE! {s.san}! Bow before Evil Rooki's tactical supremacy, mwaha!",
+                    f"CURTAIN CALL! {s.san} ends the story! Chat, play the villain theme!",
+                ])
+            self._set_mood("heartbreak", EmotionState.SURPRISED)
+            return self._pick("nar_mate_loss", [
+                f"WAIT— {s.san}?! Nooo, my castle walls just collapsed! What a finish, GG!",
+                f"{s.san}?! Chat, call the castle repair crew — checkmate on the board!",
+            ])
+        if s.headline == "stalemate":
+            self._set_mood("shy", EmotionState.SURPRISED)
+            return f"HOLD EVERYTHING— {s.san} is stalemate! Nobody wins, maximum chess plot twist!"
+        if s.headline == "blunder":
+            if by_rooki:
+                self._set_mood("heartbreak", EmotionState.DISAPPOINTED)
+                if s.hung_own_piece:
+                    return f"WAIT— did I just leave my {s.hung_own_piece} hanging after {s.san}?! Chat, nobody look at {s.hung_own_piece.split()[-1]}!"
+                return self.blunder_reaction(f"after {s.san}")
+            self._set_mood("excited", EmotionState.SURPRISED)
+            if s.hung_own_piece:
+                return self._pick("nar_opp_hung", [
+                    f"WAIT A SECOND— {s.san}?! Did {s.mover_side} just leave their {s.hung_own_piece} completely undefended?!",
+                    f"HOLD ON, CHAT! After {s.san}, that {s.hung_own_piece} is sitting wide open — tactics radar is going crazy!",
+                ])
+            return self._pick("nar_opp_blunder", [
+                f"WHOA— {s.san}?! Chat, the eval bar just did a backflip! There's a huge tactical opening here!",
+                f"Hold everything! {s.san} looks super shaky — let's see if that gets punished right now!",
+            ])
+        if s.headline == "fork" and len(s.fork_targets) >= 2:
+            t1, t2 = s.fork_targets[0], s.fork_targets[1]
+            self._set_mood("excited" if by_rooki else "dramatic", EmotionState.EXCITED if by_rooki else EmotionState.SURPRISED)
+            if by_rooki:
+                return self._pick("nar_own_fork", [
+                    f"FORK ALERT! {s.san} hits BOTH the {t1} and the {t2} — pick which one you love more!",
+                    f"Ooh, sneaky double attack! {s.san} forks the {t1} and the {t2}!",
+                ])
+            return f"WHOA— {s.san} is a nasty fork hitting the {t1} and the {t2} at the exact same time!"
+        if s.headline == "discovered_check":
+            self._set_mood("dramatic", EmotionState.SURPRISED)
+            return f"PLOT TWIST! {s.san} unleashes a discovered check — sneaky tactics on the board!"
+        if s.headline == "promotion" and s.promotion_piece:
+            self._set_mood("excited", EmotionState.CELEBRATING)
+            return f"GRADUATION DAY! {s.san} promotes into a brand-new {s.promotion_piece} on {s.to_square}!"
+        if s.headline == "free_piece" and s.captured_piece:
+            self._set_mood("excited" if by_rooki else "angry", EmotionState.EXCITED if by_rooki else EmotionState.ANGRY)
+            if by_rooki:
+                return f"Free real estate! {s.san} scoops up an undefended {s.captured_piece} on {s.to_square}! Yoink!"
+            return f"OUCH! {s.san} just grabbed a free {s.captured_piece} on {s.to_square}! That's gonna sting!"
+        if s.headline == "queen_trade":
+            self._set_mood("curious", EmotionState.CURIOUS)
+            return self._pick("nar_qtrade", [
+                f"Queens off the board with {s.san}! Welcome to the spicy {s.phase} arc!",
+                f"Boom — queen trade on {s.to_square}! Now it's pure technique and Rook power!",
+            ])
+        if s.headline == "pin":
+            self._set_mood("smug" if by_rooki else "curious", EmotionState.CONFIDENT)
+            return f"Ooh, {s.san} locks down a pin! Somebody's piece just got glued to the board!"
+        if s.headline == "castling":
+            self._set_mood("smug", EmotionState.CONFIDENT)
+            return self._pick("nar_castle", [
+                f"{s.san}! Cozy fortress for the king and a rook sliding into the spotlight — my favorite combo!",
+                f"Castle time with {s.san}! Royal crown secured, rooks ready to cook!",
+            ])
+        if s.headline == "check":
+            self._set_mood("dramatic", EmotionState.SURPRISED)
+            if by_rooki:
+                return f"CHECK! {s.san}! Knock knock — just checking in on that king!"
+            return f"WHOA, excuse me?! {s.san} with check! Personal space for the king, please!"
+        if s.headline == "capture" and s.captured_piece:
+            if by_rooki:
+                self._set_mood("smug" if evil else "excited", EmotionState.CONFIDENT if evil else EmotionState.EXCITED)
+                return self._pick("nar_own_cap", [
+                    f"We take those! {s.san} claims the {s.captured_piece} on {s.to_square}!",
+                    f"Snagged the {s.captured_piece} on {s.to_square} with {s.san}! Clean tactical scoop!",
+                ])
+            self._set_mood("angry", EmotionState.ANGRY)
+            return self._pick("nar_opp_cap", [
+                f"HEY! {s.san} just took the {s.captured_piece} on {s.to_square}! Gloves are officially OFF!",
+                f"Not the {s.captured_piece} on {s.to_square}! {s.san} brings real spice to this {s.phase}!",
+            ])
+        if s.headline == "passed_pawn":
+            self._set_mood("excited", EmotionState.CURIOUS)
+            return f"Watch out — {s.san}! That passed pawn on {s.to_square} has main-character energy!"
+        if s.headline == "rook_open_file":
+            self._set_mood("smug", EmotionState.CONFIDENT)
+            return f"{s.san}! Rook claiming the wide-open {s.to_square[0]}-file — certified Rooki energy!"
+        if s.headline == "development":
+            self._set_mood("happy", EmotionState.AMUSED)
+            if balanced:
+                return f"Clean development: {s.san} brings the {s.moved_piece} to {s.to_square} and eyes the center."
+            return self._pick("nar_dev", [
+                f"Smooth! {s.san} brings the {s.moved_piece} off the bench onto {s.to_square}!",
+                f"{s.san}! Developing the {s.moved_piece} cleanly — building a real setup here!",
+            ])
+        # Quiet move with concrete board awareness (mentions threats or phase!)
+        self._set_mood("smug" if (evil and by_rooki) else ("happy" if by_rooki else "curious"), EmotionState.AMUSED if by_rooki else EmotionState.CURIOUS)
+        if s.threatened_enemy_piece:
+            return f"Ooh, {s.san}! Quiet move, loud threat — eyes directly on the {s.threatened_enemy_piece}!"
+        if balanced:
+            return f"{s.mover_side} plays {s.san}, repositioning the {s.moved_piece} to {s.to_square} in the {s.phase}."
+        return self._pick("nar_quiet", [
+            f"{s.san}! Moving the {s.moved_piece} to {s.to_square} — quiet move, plotting something spicy!",
+            f"Okay, {s.san}! Repositioning the {s.moved_piece} to {s.to_square} in this {s.phase} — let's see the plan!",
+            f"Hmm, {s.san} puts the {s.moved_piece} on {s.to_square}. Clean, patient, and definitely scheming!",
+        ])
 
     def _moment(self, kind: str, detail: str) -> None:
         if self.memory is not None:
@@ -91,7 +307,25 @@ class RookiPersonality:
         self._moment("game_start", line)
         return line
 
-    def opponent_move(self, san: str) -> str:
+    def opponent_move(
+        self,
+        san: str,
+        *,
+        board_before: chess.Board | None = None,
+        move: chess.Move | None = None,
+        eval_before_white_pawns: float | None = None,
+        eval_after_white_pawns: float | None = None,
+        commentary_style: str | None = None,
+    ) -> str:
+        if board_before is not None and move is not None and move in board_before.legal_moves:
+            return self.narrate_verified_move(
+                board_before,
+                move,
+                by_rooki=False,
+                eval_before_white_pawns=eval_before_white_pawns,
+                eval_after_white_pawns=eval_after_white_pawns,
+                commentary_style=commentary_style,
+            )
         if "#" in san:
             self._set_mood("heartbreak", EmotionState.SURPRISED)
             line = self._pick("opp_mate", [

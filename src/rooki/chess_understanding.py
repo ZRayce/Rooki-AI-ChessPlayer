@@ -352,3 +352,203 @@ def explain_move_human(
     if eval_info is not None and eval_info.verified:
         sentence += f" ({eval_info.formatted_eval})"
     return sentence
+
+
+@dataclass(frozen=True)
+class MoveStory:
+    """Rich, 100% board-verified narrative breakdown of a single legal move."""
+
+    san: str
+    uci: str
+    mover_side: str
+    moved_piece: str
+    from_square: str
+    to_square: str
+    captured_piece: str | None
+    promotion_piece: str | None
+    is_checkmate: bool
+    is_stalemate: bool
+    is_check: bool
+    is_castling: bool
+    phase: str
+    material_white_pawns: int
+    opening_name: str
+    tactics: tuple[str, ...]
+    fork_targets: tuple[str, ...]
+    hung_own_piece: str | None
+    threatened_enemy_piece: str | None
+    eval_delta_mover_pawns: float | None
+    headline: str
+
+
+def _describe_highest_hanging(board: chess.Board, color: bool, *, min_value: int = 3) -> str | None:
+    """Return e.g. 'queen on d5' for the highest-value hanging piece of `color`, or None."""
+    best_val = 0
+    best_desc: str | None = None
+    for sq_name in _hanging_pieces(board, color):
+        sq = chess.parse_square(sq_name)
+        piece = board.piece_at(sq)
+        if piece is None:
+            continue
+        val = PIECE_VALUES[piece.piece_type]
+        if val >= min_value and val > best_val:
+            best_val = val
+            best_desc = f"{PIECE_NAMES[piece.piece_type]} on {sq_name}"
+    return best_desc
+
+
+def analyze_move_story(
+    board_before: chess.Board,
+    move: chess.Move,
+    *,
+    eval_before_white_pawns: float | None = None,
+    eval_after_white_pawns: float | None = None,
+) -> MoveStory:
+    """Read the verified board before & after `move` to extract accurate commentary story beats."""
+    if move not in board_before.legal_moves:
+        raise ValueError(f"Cannot analyze illegal move {move.uci()}.")
+
+    mover_color = board_before.turn
+    mover_side = "White" if mover_color == chess.WHITE else "Black"
+    san = board_before.san(move)
+    moved_p = board_before.piece_at(move.from_square)
+    moved_name = PIECE_NAMES[moved_p.piece_type] if moved_p else "piece"
+    cap_p = (
+        chess.Piece(chess.PAWN, not mover_color)
+        if board_before.is_en_passant(move)
+        else board_before.piece_at(move.to_square)
+    )
+    captured_name = PIECE_NAMES[cap_p.piece_type] if cap_p is not None else None
+    promo_name = PIECE_NAMES[move.promotion] if move.promotion is not None else None
+    is_castle = board_before.is_castling(move)
+
+    tags = list(detect_move_tactics(board_before, move))
+    after = board_before.copy(stack=True)
+    after.push(move)
+    facts_after = analyze_position_facts(after)
+
+    # Named fork targets (e.g. ("king", "rook"))
+    fork_targets: list[str] = []
+    if moved_p is not None:
+        for target_sq in after.attacks(move.to_square):
+            target = after.piece_at(target_sq)
+            if target is not None and target.color != mover_color:
+                if target.piece_type == chess.KING or PIECE_VALUES[target.piece_type] >= max(
+                    3, PIECE_VALUES[moved_p.piece_type]
+                ):
+                    fork_targets.append(f"{PIECE_NAMES[target.piece_type]} on {chess.square_name(target_sq)}")
+
+    # Discovered check (including double check): another friendly piece besides the mover gives check
+    if after.is_check():
+        if any(chk_sq != move.to_square for chk_sq in after.checkers()):
+            if "discovered_check" not in tags:
+                tags.append("discovered_check")
+
+    # Rook landing on an open file
+    dest_file = chr(ord("a") + chess.square_file(move.to_square))
+    if moved_p is not None and moved_p.piece_type == chess.ROOK and dest_file in facts_after.open_files:
+        tags.append("rook_open_file")
+
+    # Advancing a passed pawn
+    passed_set = facts_after.passed_pawns_white if mover_color == chess.WHITE else facts_after.passed_pawns_black
+    dest_name = chess.square_name(move.to_square)
+    if moved_p is not None and moved_p.piece_type == chess.PAWN and dest_name in passed_set:
+        tags.append("passed_pawn_push")
+
+    # Queen trade detection
+    if moved_p is not None and moved_p.piece_type == chess.QUEEN and captured_name == "queen":
+        tags.append("queen_trade")
+
+    # Did mover just leave their OWN valuable piece hanging at a net material loss?
+    cap_val = PIECE_VALUES[cap_p.piece_type] if cap_p is not None else 0
+    hung_before = set(_hanging_pieces(board_before, mover_color))
+    hung_after_all = _hanging_pieces(after, mover_color)
+    newly_hung_own: str | None = None
+    best_hung_val = 0
+    for sq_name in hung_after_all:
+        sq = chess.parse_square(sq_name)
+        p = after.piece_at(sq)
+        if p is None:
+            continue
+        val = PIECE_VALUES[p.piece_type]
+        # Equal or winning capture on move.to_square (e.g. Qxd5 trading queens) is a trade, not a blunder!
+        if sq == move.to_square and cap_val >= val:
+            continue
+        if (sq == move.to_square or sq_name not in hung_before) and val >= 3 and val > best_hung_val:
+            best_hung_val = val
+            newly_hung_own = f"{PIECE_NAMES[p.piece_type]} on {sq_name}"
+    if newly_hung_own is not None and best_hung_val >= 5 and not after.is_checkmate():
+        tags.append("hung_major_piece")
+
+    # Direct threat against an undefended enemy piece
+    threatened_enemy = _describe_highest_hanging(after, not mover_color, min_value=3)
+
+    # Eval delta from mover's perspective
+    eval_delta_mover: float | None = None
+    if eval_before_white_pawns is not None and eval_after_white_pawns is not None:
+        raw_delta = float(eval_after_white_pawns) - float(eval_before_white_pawns)
+        eval_delta_mover = round(raw_delta if mover_color == chess.WHITE else -raw_delta, 2)
+        if eval_delta_mover <= -2.2:
+            tags.append("eval_blunder")
+        elif eval_delta_mover >= 2.2:
+            tags.append("eval_brilliant")
+
+    # Pick single clearest headline story beat
+    if after.is_checkmate():
+        headline = "checkmate"
+    elif after.is_stalemate():
+        headline = "stalemate"
+    elif "eval_blunder" in tags or (newly_hung_own is not None and best_hung_val >= 5):
+        headline = "blunder"
+    elif "fork" in tags and len(fork_targets) >= 2:
+        headline = "fork"
+    elif "discovered_check" in tags:
+        headline = "discovered_check"
+    elif promo_name is not None:
+        headline = "promotion"
+    elif "free_piece" in tags:
+        headline = "free_piece"
+    elif "queen_trade" in tags:
+        headline = "queen_trade"
+    elif "pin" in tags:
+        headline = "pin"
+    elif is_castle:
+        headline = "castling"
+    elif after.is_check():
+        headline = "check"
+    elif captured_name is not None:
+        headline = "capture"
+    elif "passed_pawn_push" in tags:
+        headline = "passed_pawn"
+    elif "rook_open_file" in tags:
+        headline = "rook_open_file"
+    elif "development" in tags:
+        headline = "development"
+    else:
+        headline = "quiet"
+
+    opening_name = facts_after.opening.name if facts_after.opening is not None else ""
+
+    return MoveStory(
+        san=san,
+        uci=move.uci(),
+        mover_side=mover_side,
+        moved_piece=moved_name,
+        from_square=chess.square_name(move.from_square),
+        to_square=dest_name,
+        captured_piece=captured_name,
+        promotion_piece=promo_name,
+        is_checkmate=after.is_checkmate(),
+        is_stalemate=after.is_stalemate(),
+        is_check=after.is_check(),
+        is_castling=is_castle,
+        phase=facts_after.phase,
+        material_white_pawns=facts_after.material_white_pawns,
+        opening_name=opening_name,
+        tactics=tuple(tags),
+        fork_targets=tuple(fork_targets[:3]),
+        hung_own_piece=newly_hung_own,
+        threatened_enemy_piece=threatened_enemy,
+        eval_delta_mover_pawns=eval_delta_mover,
+        headline=headline,
+    )

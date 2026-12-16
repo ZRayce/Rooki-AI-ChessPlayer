@@ -80,8 +80,9 @@ class RookiSettings:
     low_effects_mode: bool = False
     max_particles: int = 80
     reduced_motion: bool = False
-    # v2.4 Normal & Evil Rooki Personality Profiles
+    # v2.4 Normal & Evil Rooki Personality Profiles + Board Commentary Style
     personality_profile: str = "normal"
+    commentary_style: str = "entertainer"
     evil_mode_duration_seconds: int = 120
     teasing_intensity: float = 0.35
     # v2.4 Platform-Scoped Per-Viewer Memory (privacy by default)
@@ -120,6 +121,9 @@ class RookiSettings:
         if self.personality_profile not in {"normal", "evil"}:
             issues.append(f"personality_profile={self.personality_profile!r} reset to 'normal'")
             self.personality_profile = "normal"
+        if self.commentary_style not in {"entertainer", "balanced", "coach"}:
+            issues.append(f"commentary_style={self.commentary_style!r} reset to 'entertainer'")
+            self.commentary_style = "entertainer"
         if not (10 <= self.evil_mode_duration_seconds <= 3600):
             issues.append("evil_mode_duration_seconds clamped to [10, 3600]")
             self.evil_mode_duration_seconds = max(10, min(3600, int(self.evil_mode_duration_seconds)))
