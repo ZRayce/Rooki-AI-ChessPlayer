@@ -30,7 +30,10 @@ def parse_chat_command(message: str) -> str | None:
     command = parts[1].casefold()
     return (
         command
-        if command in {"help", "status", "pause", "resume", "eval", "opening", "lastmove", "mute", "unmute"}
+        if command in {
+            "help", "status", "pause", "resume", "eval", "opening", "lastmove", "mute", "unmute",
+            "clip", "stats", "hint", "hype", "roast", "evil", "normal",
+        }
         else None
     )
 

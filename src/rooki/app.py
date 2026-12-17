@@ -20,6 +20,7 @@ import webbrowser
 from .avatar_assets import AVATAR_ASSETS_DIR, load_avatar_sprites, load_smooth_tk_image
 from .chat_responder import LiveGameContext, OptionalLLMClient, StreamChatResponder
 from .diagnostics import run_checks
+from .highlights import HighlightLogger
 from .memory import RookiMemory
 from .move_selector import DifficultyLevel, PlayingStyle
 from .performance import (
@@ -58,6 +59,7 @@ class RookiControlCenter:
         self._chat_manager: StreamChatManager | None = None
         self._preview_speech: SpeechOutput | None = None
         self._preview_overlay_state: OverlayState | None = None
+        self.highlights = HighlightLogger()
         self._profile_manager = ProfileManager(
             initial_profile=getattr(self.settings, "personality_profile", "normal"),
             default_evil_duration_seconds=getattr(self.settings, "evil_mode_duration_seconds", 120.0),
@@ -762,14 +764,46 @@ class RookiControlCenter:
             _refresh_obs_badges()
             status_bar_var.set("Stopped Control Center preview OBS server.")
 
+        def copy_all_obs_urls() -> None:
+            start_studio_obs()
+            refresh_obs_urls()
+            bundle = (
+                "ROOKI.exe OBS Browser Source Cheat Sheet:\n"
+                f"1. Transparent 2.5D VTuber (512x512): {url_vars['avatar'].get()}\n"
+                f"2. Full Stream HUD (780x190):         {url_vars['overlay'].get()}\n"
+                f"3. Live Chessboard (560x560):         {url_vars['board'].get()}\n"
+                f"4. Subtitles Bar (900x90):            {url_vars['captions'].get()}\n"
+            )
+            root.clipboard_clear()
+            root.clipboard_append(bundle)
+            status_bar_var.set("Copied all 4 OBS Browser Source URLs + sizes to clipboard!")
+
+        def mark_studio_clip() -> None:
+            m = self.highlights.record(
+                "clip",
+                "Manual stream highlight marked from Studio",
+                note=shout_var.get().strip()[:100],
+                triggered_by="creator",
+            )
+            if m is not None:
+                status_bar_var.set(f"🎬 Clip bookmarked at [{m.elapsed_str}] -> {self.highlights.md_path}")
+
         tk.Button(
-            srv_row, text="▶ Start OBS Server", command=start_studio_obs,
-            bg="#15803d", fg="#fff", relief="flat", padx=10, pady=6, font=("Segoe UI", 9, "bold"),
-        ).pack(side="left", padx=(0, 6))
+            srv_row, text="▶ Start OBS", command=start_studio_obs,
+            bg="#15803d", fg="#fff", relief="flat", padx=8, pady=5, font=("Segoe UI", 8, "bold"),
+        ).pack(side="left", padx=(0, 4))
         tk.Button(
             srv_row, text="■ Stop", command=stop_studio_obs,
-            bg="#5c2832", fg="#fff", relief="flat", padx=10, pady=6, font=("Segoe UI", 9, "bold"),
-        ).pack(side="left", padx=(0, 14))
+            bg="#5c2832", fg="#fff", relief="flat", padx=8, pady=5, font=("Segoe UI", 8, "bold"),
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            srv_row, text="📋 Copy All 4", command=copy_all_obs_urls,
+            bg="#2563eb", fg="#fff", relief="flat", padx=8, pady=5, font=("Segoe UI", 8, "bold"),
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            srv_row, text="🎬 Mark Clip", command=mark_studio_clip,
+            bg="#7c3aed", fg="#fff", relief="flat", padx=8, pady=5, font=("Segoe UI", 8, "bold"),
+        ).pack(side="left", padx=(0, 10))
         tk.Label(srv_row, text="OBS Theme:", bg="#1f2736", fg="#cbd5e1", font=("Segoe UI", 9)).pack(side="left")
         obs_theme_combo = ttk.Combobox(
             srv_row, textvariable=obs_theme_var, state="readonly", width=10,
@@ -1511,6 +1545,8 @@ class RookiControlCenter:
                 llm_client=llm_client,
                 memory=self.memory,
                 viewer_memory_enabled=self.settings.viewer_memory_enabled,
+                highlights=self.highlights,
+                profile_manager=self._profile_manager,
             )
 
         live_responder_holder = {"responder": build_preview_responder()}

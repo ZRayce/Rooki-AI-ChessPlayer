@@ -35,6 +35,7 @@ from .chat_responder import LiveGameContext, StreamChatResponder
 from .chess_understanding import analyze_position_facts, detect_opening
 from .commentary_scheduler import CommentaryScheduler
 from .core.event_bus import EventBus, EventKind, EventPriority, RookiEvent
+from .highlights import HighlightLogger
 from .llm_commentary import CommentaryPlanner, HttpLLMProvider
 from .memory import RookiMemory
 from .move_selector import DifficultyLevel, MoveSelector, PlayingStyle
@@ -454,6 +455,8 @@ class PracticeBoardApp:
             max_particles=self.settings.max_particles,
         )
         self.avatar_director.attach(self.event_bus)
+        self.highlights = HighlightLogger()
+        self.highlights.attach(self.event_bus)
         self.profile_manager = ProfileManager(
             initial_profile=self.settings.personality_profile,
             default_evil_duration_seconds=self.settings.evil_mode_duration_seconds,
@@ -1860,6 +1863,8 @@ class PracticeBoardApp:
                 memory=self.memory,
                 viewer_memory_enabled=self.settings.viewer_memory_enabled,
                 event_bus=self.event_bus,
+                highlights=self.highlights,
+                profile_manager=self.profile_manager,
             )
 
             def _on_chat(msg: ChatMessage) -> str | None:
@@ -1931,6 +1936,7 @@ class PracticeBoardApp:
             root.after(4000, _tick_director)
 
         def on_close() -> None:
+            self.highlights.detach()
             self.avatar_director.detach()
             if self.chat_manager is not None:
                 self.chat_manager.stop()

@@ -172,6 +172,8 @@ class StreamChatResponder:
         memory=None,
         viewer_memory_enabled: bool = True,
         event_bus=None,
+        highlights=None,
+        profile_manager=None,
     ) -> None:
         if reply_mode not in self.VALID_MODES:
             raise ValueError(f"reply_mode must be one of {sorted(self.VALID_MODES)}")
@@ -186,6 +188,8 @@ class StreamChatResponder:
         self.memory = memory
         self.viewer_memory_enabled = bool(viewer_memory_enabled)
         self._event_bus = event_bus
+        self.highlights = highlights
+        self.profile_manager = profile_manager
         self._recent_texts: deque[str] = deque(maxlen=15)
         self._greeted_viewers: set[str] = set()
 
@@ -344,13 +348,37 @@ class StreamChatResponder:
         self, cmd: str, msg: ChatMessage, *, now: float | None
     ) -> ChatReplyDecision:
         is_mod = msg.is_moderator or msg.is_broadcaster
-        if cmd in {"pause", "resume", "mute", "unmute"}:
+        if cmd in {"pause", "resume", "mute", "unmute", "evil", "normal"}:
             if not is_mod:
                 return ChatReplyDecision(
                     True,
                     "unauthorized moderator command",
                     reply_text=f"@{msg.author} Only the broadcaster or a moderator can use !rooki {cmd}.",
                     speak_text="",
+                )
+            if cmd == "evil":
+                if self.profile_manager is not None:
+                    try:
+                        self.profile_manager.activate_timed_evil()
+                    except Exception:
+                        pass
+                return ChatReplyDecision(
+                    True, "mod evil",
+                    reply_text="😈 Mwahaha! Evil Rooki has taken over the stream for 2 minutes!",
+                    speak_text="Mwahaha! Evil Rooki has taken over the stream!",
+                    command_action="evil",
+                )
+            if cmd == "normal":
+                if self.profile_manager is not None:
+                    try:
+                        self.profile_manager.switch("normal")
+                    except Exception:
+                        pass
+                return ChatReplyDecision(
+                    True, "mod normal",
+                    reply_text="🌸 Normal Rooki is back! Crisis averted, chat!",
+                    speak_text="Normal Rooki is back! Crisis averted!",
+                    command_action="normal",
                 )
             if cmd == "mute":
                 self.moderation.muted = True
@@ -390,7 +418,7 @@ class StreamChatResponder:
 
         ctx = self.get_context()
         if cmd == "help":
-            reply = "Commands: !rooki status | eval | opening | lastmove | or just ask Rooki a chess question!"
+            reply = "Commands: !rooki status | eval | opening | lastmove | hint | stats | clip | hype | roast | !rookimemory off"
         elif cmd == "status":
             reply = f"I'm {ctx.status_text} right now!"
         elif cmd == "eval":
@@ -407,6 +435,64 @@ class StreamChatResponder:
                 if ctx.last_move_san
                 else "No verified moves recorded yet."
             )
+        elif cmd == "clip":
+            if self.highlights is not None:
+                try:
+                    fen_str = ctx.board.fen() if ctx.board is not None else ""
+                    m = self.highlights.record(
+                        "clip",
+                        f"Viewer highlight requested by @{msg.author}",
+                        san=ctx.last_move_san,
+                        fen=fen_str,
+                        triggered_by=msg.author,
+                    )
+                    if m is not None:
+                        reply = f"🎬 Highlight bookmarked at [{m.elapsed_str}]! Saved to Rooki's VOD highlight log!"
+                    else:
+                        reply = "🎬 Highlight already bookmarked a moment ago!"
+                except Exception:
+                    reply = f"🎬 Clip noted, @{msg.author}!"
+            else:
+                reply = f"🎬 Clip moment noted, @{msg.author}! (Launch a game/vision session to auto-save VOD timestamps!)"
+        elif cmd == "stats":
+            if self.memory is not None and hasattr(self.memory, "progression_summary"):
+                try:
+                    p = self.memory.progression_summary()
+                    reply = (
+                        f"Rooki Stats: Lv.{p['level']} ({p['xp']} XP) • "
+                        f"{p['wins']} wins (streak {p['win_streak']}, best {p['best_streak']}) • "
+                        f"{p['puzzles_solved']} puzzles solved!"
+                    )
+                except Exception:
+                    reply = "Rooki is warming up the scoreboard right now!"
+            else:
+                reply = "Rooki is locked in on the 64 squares!"
+        elif cmd == "hint":
+            if ctx.board is None:
+                reply = "Waiting for a verified board before I give a tactical clue!"
+            else:
+                facts = analyze_position_facts(ctx.board)
+                side = "White" if ctx.board.turn == chess.WHITE else "Black"
+                if facts.in_check:
+                    reply = f"Tactical clue: {side} is in check — look closely at blocking or safe king squares!"
+                elif facts.hanging_white or facts.hanging_black:
+                    loose = (facts.hanging_black if ctx.board.turn == chess.WHITE else facts.hanging_white) or facts.hanging_white or facts.hanging_black
+                    reply = f"Board clue ({facts.phase}): keep an eye on the loose piece around {loose[0]}!"
+                elif facts.open_files:
+                    reply = f"Positional clue ({facts.phase}): the {facts.open_files[0]}-file is wide open for rooks!"
+                else:
+                    reply = f"Board clue ({facts.phase}): {side} to move — fight for central squares and piece coordination!"
+        elif cmd == "hype":
+            reply = self.personality.safe_line(
+                f"LET'S GOOO @{msg.author}! Chat energy is off the charts — time to drop a masterpiece on these 64 squares!"
+            )
+        elif cmd == "roast":
+            roast_line = (
+                f"@{msg.author}, bold words from someone who probably hangs their queen on move 6 — mwaha! Respectfully!"
+                if self.personality.is_evil
+                else f"@{msg.author}, careful talking spicy in chat — my rooks are already eyeing your back rank! Hehe!"
+            )
+            reply = self.personality.safe_line(roast_line)
         else:
             return ChatReplyDecision(False, "unknown command")
         return ChatReplyDecision(True, f"command:{cmd}", reply_text=reply, speak_text=reply)

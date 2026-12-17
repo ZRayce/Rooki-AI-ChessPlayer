@@ -38,6 +38,7 @@ from .core.state_machine import (
     allows_assisted_moves,
     allows_automatic_moves,
 )
+from .highlights import HighlightLogger
 from .legal_moves import board_from_recognition, legal_destinations
 from .memory import RookiMemory
 from .mouse_control import enable_dpi_awareness
@@ -541,6 +542,8 @@ def run_live_preview(
         max_particles=v24_settings.max_particles,
     )
     avatar_director.attach(event_bus)
+    highlights = HighlightLogger()
+    highlights.attach(event_bus)
     profile_manager = ProfileManager(
         initial_profile=v24_settings.personality_profile,
         default_evil_duration_seconds=v24_settings.evil_mode_duration_seconds,
@@ -781,6 +784,8 @@ def run_live_preview(
             memory=memory,
             viewer_memory_enabled=v24_settings.viewer_memory_enabled,
             event_bus=event_bus,
+            highlights=highlights,
+            profile_manager=profile_manager,
         )
 
         def _on_stream_comment(msg: ChatMessage) -> str | None:
@@ -1293,9 +1298,32 @@ def run_live_preview(
                             detected_san = previous_trusted.san(last_move)
                             mover_is_bot = previous_trusted.turn == bot_color
                             is_commentary_only = not allows_assisted_moves(operating_mode, stream_chess_mode)
-                            story = analyze_move_story(previous_trusted, last_move)
 
-                            # Publish verified chess facts to EventBus -> live 2.5D AvatarDirector effects!
+                            # Fast live Stockfish eval on newly verified move (short budget for Potato PCs!)
+                            prev_eval_pawns = last_eval_white_pawns
+                            live_win_pct: int | None = None
+                            if sf_engine.is_available and not stable_board.is_game_over():
+                                try:
+                                    ev_info = sf_engine.analyse(
+                                        stable_board,
+                                        movetime_ms=(110 if v24_settings.potato_mode else 200),
+                                    )
+                                    if ev_info.verified:
+                                        last_eval_text = ev_info.formatted_eval
+                                        live_win_pct = round(ev_info.win_chance_white * 100)
+                                        if ev_info.score_white_cp is not None:
+                                            last_eval_white_pawns = ev_info.score_white_cp / 100.0
+                                except Exception:
+                                    pass
+
+                            story = analyze_move_story(
+                                previous_trusted,
+                                last_move,
+                                eval_before_white_pawns=prev_eval_pawns,
+                                eval_after_white_pawns=last_eval_white_pawns,
+                            )
+
+                            # Publish verified chess facts to EventBus -> live 2.5D AvatarDirector + HighlightLogger!
                             event_bus.publish(
                                 RookiEvent(
                                     EventKind.MOVE_VERIFIED,
@@ -1318,7 +1346,20 @@ def run_live_preview(
                                     RookiEvent(
                                         EventKind.TACTIC_DETECTED,
                                         "vision",
-                                        payload={"verified": True, "brilliant": ("fork" in story.tactics or "discovered_check" in story.tactics)},
+                                        payload={
+                                            "verified": True,
+                                            "san": detected_san,
+                                            "tactics": list(story.tactics),
+                                            "brilliant": ("fork" in story.tactics or "discovered_check" in story.tactics),
+                                        },
+                                    )
+                                )
+                            if story.headline == "blunder":
+                                event_bus.publish(
+                                    RookiEvent(
+                                        EventKind.BLUNDER_DETECTED,
+                                        "vision",
+                                        payload={"verified": True, "san": detected_san, "by_rooki": mover_is_bot and not is_commentary_only},
                                     )
                                 )
                             if story.is_checkmate:
@@ -1347,7 +1388,7 @@ def run_live_preview(
                                 game_uncertain=False,
                                 move_pending=False,
                                 game_phase=facts_now.phase,
-                                verified_position_summary=f"{side_now} to move after {detected_san} ({mat_lbl}).",
+                                verified_position_summary=f"{side_now} to move after {detected_san} ({last_eval_text}).",
                                 profile=profile_manager.active_profile,
                             )
 
@@ -1361,7 +1402,11 @@ def run_live_preview(
                                         history=_format_move_history(stable_board),
                                     )
                                 if overlay_state is not None:
-                                    win_pct = max(8, min(92, round(50 + mat_pawns * 4)))
+                                    win_pct = (
+                                        live_win_pct
+                                        if live_win_pct is not None
+                                        else max(8, min(92, round(50 + mat_pawns * 4)))
+                                    )
                                     overlay_state.update(
                                         last_move=detected_san,
                                         evaluation=last_eval_text,
@@ -1371,6 +1416,8 @@ def run_live_preview(
                                     previous_trusted,
                                     last_move,
                                     by_rooki=False,
+                                    eval_before_white_pawns=prev_eval_pawns,
+                                    eval_after_white_pawns=last_eval_white_pawns,
                                     commentary_style=v24_settings.commentary_style,
                                 )
                                 announce(line)
@@ -1718,6 +1765,7 @@ def run_live_preview(
                 selector.message = "The selected browser window was closed"
                 break
     finally:
+        highlights.detach()
         avatar_director.detach()
         emergency_stop.unbind_global_hotkey()
         if chat_manager is not None:
