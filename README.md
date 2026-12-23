@@ -16,6 +16,7 @@
   <img alt="Sprites" src="https://img.shields.io/badge/VTUBER_MODEL-16_RGBA_SPRITES-141021?style=flat-square&labelColor=c59f50">
   <img alt="Tests" src="https://img.shields.io/badge/TESTS-246_PASSING-141021?style=flat-square&labelColor=2e6f56">
   <img alt="Offline First" src="https://img.shields.io/badge/MODE-LOCAL--FIRST-141021?style=flat-square&labelColor=7d162a">
+  <img alt="License" src="https://img.shields.io/badge/LICENSE-ALL_RIGHTS_RESERVED-141021?style=flat-square&labelColor=473a5e">
 </p>
 
 <p align="center">
@@ -239,6 +240,14 @@ Open **Stream Chat** in the Control Center:
 - [Security &amp; Privacy](docs/SECURITY.md)
 - [Testing &amp; Quality](docs/TESTING.md)
 - [Changelog](CHANGELOG.md)
+- [License (All Rights Reserved)](LICENSE)
+- [IP &amp; Asset Ownership Notice](NOTICE.md)
+- [Vulnerability &amp; Brand Protection Policy](SECURITY.md)
+
+## Copyright &amp; Character Ownership
+
+**Copyright &copy; 2026 ZRayce. All Rights Reserved.**  
+Rooki's source code, name (`ROOKI`, `ROOKI.exe`, `Evil Rooki`), Royal Chess Academy design, 16 VTuber sprites, and editorial banners are proprietary works — **not open source**. Viewing this repository does not grant permission to copy, redistribute, re-upload, monetize, scrape for AI training, or create derivative forks. Every avatar PNG is sealed with an invisible forensic ownership mark, embedded PNG copyright chunk, and SHA-256 fingerprint verifiable via `python -m rooki.integrity`. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
 
 ---
 

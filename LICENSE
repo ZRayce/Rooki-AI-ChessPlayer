@@ -1,0 +1,48 @@
+PROPRIETARY SOFTWARE AND CHARACTER ASSET LICENSE
+All Rights Reserved
+
+Copyright (c) 2026 ZRayce (Rayce). All rights reserved.
+
+This repository, including its source code, architecture, prompts, configuration
+templates, documentation, visual branding, character design ("ROOKI", "ROOKI.exe",
+"Evil Rooki", "TALENT NO. R-001"), VTuber artwork, sprite sheets, icons, and
+promotional banners (collectively, the "Work"), is proprietary and confidential
+intellectual property of ZRayce.
+
+1. NO LICENSE GRANTED
+   Viewing this repository on GitHub does NOT grant you any license or permission,
+   express or implied, to:
+   - copy, clone, fork for redistribution, mirror, re-upload, or republish the Work
+     in whole or in part;
+   - modify, adapt, translate, or create derivative works based on the Work;
+   - distribute, sell, sublicense, monetize, stream as your own brand, or offer the
+     Work (or substantially similar clones of Rooki) as a product or service;
+   - extract, trace, train, fine-tune, or feed Rooki's character artwork, sprites,
+     voice profile, or banners into generative AI/ML models or datasets; or
+   - remove, alter, or obscure copyright notices, watermarks, metadata chunks, or
+     asset manifests.
+
+2. LIMITED PERSONAL VIEWING
+   You may view this repository solely for personal inspection where made visible
+   on GitHub. Any other use requires prior written authorization from ZRayce.
+
+3. CHARACTER, TRADEMARK, AND BRAND IDENTITY
+   The names "ROOKI", "ROOKI.exe", "Evil Rooki", the Royal Chess Academy design,
+   color identity, and all images in `src/rooki/assets/avatar/` and `docs/assets/`
+   remain the exclusive property of ZRayce. Independently reimplementing chess
+   software does NOT grant permission to use Rooki's likeness, sprites, name, or
+   branding.
+
+4. THIRD-PARTY SOFTWARE
+   External libraries and optional binaries (such as Python, python-chess, OpenCV,
+   NumPy, Stockfish, Vosk, edge-tts, and others installed via package managers or
+   downloaded separately) are NOT owned by ZRayce and remain governed by their own
+   respective licenses.
+
+5. NO WARRANTY
+   THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+   INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+
+For licensing inquiries or written permission, contact the repository owner via
+GitHub: https://github.com/ZRayce/Rooki-AI-ChessPlayer

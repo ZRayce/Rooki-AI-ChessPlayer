@@ -12,3 +12,9 @@ models/
 data/
 dist/
 build/
+private_assets/
+*.psd
+*.kra
+*.clip
+*.key
+*.pem
