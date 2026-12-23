@@ -104,6 +104,17 @@ def run_checks(
     ]
     if all(_safe_is_file(p) for p in avatar_files):
         checks.append(Check("2D VTuber avatar", "OK", "16 transparent anime Rook sprites ready (normal, smug, wink & evil lip-sync)"))
+        try:
+            from .integrity import verify_avatar_manifest
+
+            res = verify_avatar_manifest(avatar_dir)
+            bad = [r for r in res if not r.ok]
+            if not bad and res:
+                checks.append(Check("Asset provenance", "OK", f"{len(res)} avatar PNGs verified (SHA-256 + forensic mark + copyright)"))
+            else:
+                checks.append(Check("Asset provenance", "WARN", f"{len(bad)} asset(s) failed provenance check"))
+        except Exception as exc:
+            checks.append(Check("Asset provenance", "WARN", f"integrity check skipped ({type(exc).__name__})"))
     else:
         checks.append(Check("2D VTuber avatar", "WARN", "some avatar sprite PNGs are missing in assets/avatar"))
 

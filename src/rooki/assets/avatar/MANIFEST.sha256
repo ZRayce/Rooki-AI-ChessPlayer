@@ -1,0 +1,159 @@
+{
+  "copyright": "Copyright (c) 2026 ZRayce. All Rights Reserved \u2014 ROOKI.exe V3",
+  "files": {
+    "rooki_angry.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "fa3e2d564e2d2fd4fcbc96ab3bf1246f43a57710d2865ba45be13f2d7e5d1d40",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_blink.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "d2fdc7ea0416aca61c41227cfd34863675c80cf84bebccbb06267f3601045632",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_blush.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "da72d60b750f3b3ddca010cd1ac0a44921f8bc2cb12d728e0a94ff975ed884d1",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_cry.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "685807ebdb0a3daef3bd3d841ab5e81e1b0e0878afec068e6550ac1454876423",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_evil.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "6ebb156ead0529f138aa0d4c2c51518122592f7ab1597f2a59a0a1ae91db9def",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_evil_half.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "416b7458f95696ebf5b89b398cc64faf6cee55c1ac6b6fa35519108ad7f0e335",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_evil_talk.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "124b83b1aeb6da9dc235719b6d17c69302bd5db2022ab93ab54fd4e2cf68d62c",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_excited.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "477bf74cff5070fa71c132bdb348575f44bc370446e74d7b014ea10d6ac73602",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_happy.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "2b9955dd3cf8b53bff73a83bcc97c83d8f712dc6142ad8faf11b17c78acfb000",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_icon.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "dd2b7f1b80e389ded2a110e64ebbd79f4bd3a6a188fe088063f77cb01dffd5ef",
+      "shape": [
+        128,
+        128,
+        4
+      ]
+    },
+    "rooki_idle.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "7fd52f74c7fe862064caed054240e16f64a06966f37e54dc716d8c95ffabc989",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_mouth_half.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "9262a858b78408f9b486a2448fa21ce61895e5451563395ac497d2178c5fd3a7",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_smug.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "8ee6bd22ee82b7807d3ea6ac00f346d1e790c4043eb8770ffc9b486f452e2039",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_smug_half.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "e7e510372f2cbae01473afb0fe5cc4f4677cebd3131abe7120d17b6814a7185f",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_smug_talk.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "72a08d841904c5fe32dcdf4bd4c2ef44168cbb60545a8c6dcdd15b9f92d0fe32",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_surprised.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "7dfde0977356ef2992af94643fd47a7be50ec357e3bec8a2751275dce1313114",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    },
+    "rooki_wink.png": {
+      "owner_tag": "ROOKI-OWNED:ZRayce:2026",
+      "sha256": "b8b187887b4372ee4056f8a9d720ff2f582937b049f18326aa256f48451e51c2",
+      "shape": [
+        512,
+        512,
+        4
+      ]
+    }
+  },
+  "owner": "ZRayce"
+}
