@@ -14,7 +14,7 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  ROOKI.exe v2.0  -  Easy Windows Setup" -ForegroundColor Cyan
+Write-Host "  ROOKI.exe v2.4  -  Easy Windows Setup" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 $venvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"

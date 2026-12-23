@@ -43,4 +43,4 @@ rooki-check = "rooki.diagnostics:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-rooki = ["assets/avatar/*.png"]
+rooki = ["assets/avatar/*.png", "assets/avatar/MANIFEST.sha256"]

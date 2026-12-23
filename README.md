@@ -89,27 +89,74 @@
 
 ---
 
-## Quick Start
+## Quick Start (Step-by-Step Setup &amp; Recovery)
 
-### Option A — Double-Click Launcher *(Recommended on Windows)*
-1. Double-click **`Launch_Rooki.bat`** in the project folder.
-   - Creates `.venv`, installs dependencies (`voice`, `twitch`, `dev`), initializes `.env`, auto-discovers Stockfish & Vosk when present, runs preflight + offline smoke tests, and launches the **Royal Plum Control Center**.
+### 1. Prerequisites
+- **Windows 10/11** with **Python 3.10+** installed from [python.org](https://www.python.org/downloads/windows/) *(include **tcl/tk**, enabled by default, and check **Add Python to PATH**)*.
+- Confirm Python is available:
+  ```powershell
+  py -3 --version
+  ```
 
-### Option B — PowerShell
+### 2. Clone the Repository
+```powershell
+git clone https://github.com/ZRayce/Rooki-AI-ChessPlayer.git
+cd Rooki-AI-ChessPlayer
+```
+
+### 3. First-Time Install &amp; Launch
+
+#### Option A — Double-Click Launcher *(Fastest on Windows)*
+Double-click **`Launch_Rooki.bat`**. On first launch it automatically invokes `setup_rooki.ps1` to create `.venv`, install `.[voice,twitch,dev]`, create `data/` + `logs/` + `.env`, auto-detect Stockfish &amp; Vosk if present, run preflight checks + offline smoke tests + unit tests, and open the **Royal Plum Control Center**.
+
+#### Option B — PowerShell One-Shot
 ```powershell
 .\setup_rooki.ps1
 .\scripts\launch_rooki.ps1
 ```
 
-### Option C — Manual Virtual Environment
+#### Option C — Manual Virtual Environment *(Windows PowerShell)*
 ```powershell
-py -3.12 -m venv .venv
+py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -e ".[voice,twitch,dev]"
-rooki-setup
+rooki-setup --non-interactive
 rooki
 ```
+
+*(Note: `pip install .` also ships all 17 avatar PNGs and `MANIFEST.sha256` thanks to `package-data` in `pyproject.toml`, though editable `-e` is recommended for local development.)*
+
+### 4. Optional Local Extras *(Rooki Runs Fine Without These)*
+| Extra | Where to Put It | Needed For |
+|---|---|---|
+| **Stockfish `.exe`** | Extract into `./stockfish/` (or set `STOCKFISH_PATH` in `.env` / **Setup &amp; Voice**) | Full Stockfish 19 strength *(otherwise local `StrategicBrain` runs automatically)* |
+| **Vosk English Model** | Extract `vosk-model-small-en-us-0.15` into `data/` | Offline `"Hey Rooki"` / `F2` mic commands |
+| **`.env` Tokens** | Copy `.env.example` → `.env` (auto-created by setup) | Writing chat replies on Twitch/Kick, reading YouTube Live, OBS WebSocket password, optional LLM API keys |
+| **Calibration JSON** | Save via **Play &amp; Vision → Auto-Calibrate Move-1 Pic** | Live Screen Vision on custom board themes *(Practice Board needs zero calibration)* |
+
+### 5. Health Check &amp; Recovery Commands *(If Anything Ever Breaks)*
+```powershell
+# Re-sync dependencies if packages are missing or corrupted
+.\.venv\Scripts\python.exe -m pip install --upgrade -e ".[voice,twitch,dev]"
+
+# Verify environment, Stockfish, Vosk, avatar pack, and asset provenance (21 checks)
+.\.venv\Scripts\python.exe -m rooki.diagnostics
+
+# Verify SHA-256 manifest, PNG copyright chunks, and invisible LSB watermark (17 PNGs)
+.\.venv\Scripts\python.exe -m rooki.integrity
+
+# Offline end-to-end smoke test (chess -> personality -> OBS -> checkpoint)
+.\.venv\Scripts\python.exe -m rooki.stream_smoke
+
+# Full unit test suite
+.\.venv\Scripts\python.exe -m unittest discover -s tests -q
+
+# Re-run setup wizard without touching existing .env tokens
+.\.venv\Scripts\python.exe -m rooki.setup_wizard --non-interactive
+```
+
+*(If you ever intentionally edit/replace Rooki's sprite PNGs as the owner, re-seal the manifest with `python -m rooki.integrity --seal`.)*
 
 > **Running on a budget laptop / Potato PC?**  
 > Open **Play &amp; Vision → Quick Setup &amp; PC Performance** and select **Potato PC** (or **1-Click Auto-Setup**). Rooki automatically scales Stockfish (`1 thread / 16 MB`), vision capture (`6 FPS`), blur-free OBS (`24 FPS`), board supersampling (`1×`), and auto-fitting 720p/768p windows.
