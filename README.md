@@ -1,28 +1,47 @@
-# Rooki.exe v2.4 — Local-First AI Chess Companion & VTuber Studio
+<p align="center">
+  <img src="docs/assets/rooki_hero_banner.png" alt="Rooki.exe v2.4 — AI Chess Companion & Living 2.5D VTuber Studio starring Rooki as Official Repo Ambassador" width="100%">
+</p>
 
-> **Every move is a lesson. Every loss is a level up.**
+<h1 align="center">♟️ ROOKI.exe v2.4</h1>
 
-Rooki is a modular Windows-first AI chess streamer built around eight pillars:
-**Eyes** (verified board & piece perception), **Brain** (Stockfish + local strategy + opening/tactic understanding),
-**Hands** (guarded move execution state machine + built-in local practice board), **Voice** (echo-guarded offline Vosk commands + interruptible local TTS),
-**Personality** (character bible + 10-state emotion model + commentary scheduler), **Memory** (transparent local SQLite archive & recurring mistake analysis),
-**Stage** (animated SVG avatar, multi-view OBS overlays, optional OBS WebSocket, moderated Twitch chat), and **Control & Safety** (independent emergency stop, action guards, desktop Control Center).
+<p align="center">
+  <strong>Local-first AI Chess Companion, Board-Reading Commentator &amp; Living 2.5D VTuber Studio for Windows.</strong><br>
+  <em>“Every move is a lesson. Every loss is a level up.”</em>
+</p>
+
+<p align="center">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.4.0-7c3aed?style=for-the-badge">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-3b82f6?style=for-the-badge">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows-1d4ed8?style=for-the-badge">
+  <img alt="Sprites" src="https://img.shields.io/badge/VTuber%20Sprites-16%20RGBA-e879f9?style=for-the-badge">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-246%20passing-15803d?style=for-the-badge">
+  <img alt="Offline First" src="https://img.shields.io/badge/offline--first-no%20keys%20required*-fbbf24?style=for-the-badge">
+</p>
 
 ---
 
-## Easiest Setup (Windows — 1 Step)
+> **Hi! I’m Rooki** — your lavender twin-tailed chess companion, commentator, and official repo ambassador. 👑  
+> Play casual solo chess with zero calibration, train tactical puzzles for XP, watch me react live with **16 studio-painted expressions & real audio-reactive lip-sync**, or plug me straight into **OBS, Twitch, YouTube Live, and Kick** in minutes — even on a **Potato PC**.
 
-### Option A: Double-click launcher (fastest)
+<p align="center">
+  <img src="docs/assets/rooki_features_card.png" alt="Rooki.exe feature highlights — Verified Vision, Stockfish + Strategy, Expressive Human Voice, Multi-Platform Chat, Potato-PC Ready, Safety & Privacy" width="100%">
+</p>
+
+---
+
+## ⚡ Quick Start (Windows — 1 Step)
+
+### Option A — Double-Click Launcher *(Fastest)*
 1. Double-click **`Launch_Rooki.bat`** in the project folder.
-   - On first run, it automatically creates `.venv`, installs dependencies (`voice`, `twitch`, `dev`), creates `.env`, auto-detects Stockfish & Vosk if present, runs preflight + offline smoke tests, and opens the **Rooki Control Center**!
+   - Creates `.venv`, installs dependencies (`voice`, `twitch`, `dev`), creates `.env`, auto-discovers Stockfish & Vosk if present, runs preflight + offline smoke tests, and opens the **Rooki Control Center** in the signature **Royal Plum** theme!
 
-### Option B: PowerShell setup
+### Option B — PowerShell Setup
 ```powershell
 .\setup_rooki.ps1
 .\scripts\launch_rooki.ps1
 ```
 
-### Option C: Manual virtual environment
+### Option C — Manual Virtual Environment
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -32,102 +51,127 @@ rooki-setup
 rooki
 ```
 
----
-
-## Two Ways to Play Immediately
-
-### 1. Instant Play on the Built-in Practice Board (zero calibration)
-Click **Play Built-in Board vs Rooki** inside the Control Center — or run:
-```powershell
-rooki-play
-```
-Includes 4 board themes (`classic`, `wood`, `ocean`, `midnight`), drag-and-click play, legal-move dots, promotion picker (`Q`/`R`/`B`/`N`), verified eval bar, opening name recognition, plain-English move explanations, spoken commentary, OBS overlay updates, and post-game coaching review.
-
-### 2. Live Screen Vision Companion (permitted local / practice / analysis boards)
-1. Open your permitted local practice board (or click **Open Permitted Vision Target Board** in the Control Center).
-2. In the **Rooki Control Center**, pick the target window, operating mode (`Observe`, `Analysis`, `Assisted Play`, `Practice Automation`, or `Stream`), playing style, and click **Launch Vision Companion**.
-   - Fresh Move-1 game? Tick **Bootstrap from Move-1 Board** — Rooki verifies all 64 squares AND checks White/Black orientation polarity before saving a theme profile.
-   - Custom theme / mid-game? Press **S** in preview to save a screenshot, then click **Calibrate From Screenshot** (the calibrator auto-detects the 8x8 board, shows live coverage, supports `Z` undo, and runs leave-one-out self-evaluation on save).
-3. Watch the floating HUD (`Start Game`, `Approve Move`, `Pause`, `Resume`, `Rescan`, `Flip`, `Preview`, `Mute`, `Diag`, and red **`E-STOP`**). Global emergency stop hotkey: **`Ctrl+Shift+Esc`**.
+> **Tip for low-spec laptops:** Open **Play & Vision → Quick Setup & PC Performance** and click **🥔 Potato PC** (or **⚡ 1-Click Auto-Setup**) to auto-tune engine threads (`1T / 16MB`), vision FPS (`6 FPS`), blur-free OBS (`24 FPS`), board supersampling (`1×`), and auto-fitting 720p/768p windows.
 
 ---
 
-## CLI Entry Points
+## 🎀 Meet Rooki — 16 Studio-Painted Sprites & Living 2.5D Rig
+
+<p align="center">
+  <img src="docs/assets/rooki_expressions_showcase.png" alt="All 16 studio-painted Rooki 2D VTuber sprites with 3-state lip-sync and Evil Rooki trio" width="100%">
+</p>
+
+- **16 pixel-locked 512×512 transparent RGBA sprites** (`0.00px` alignment drift, `0` white-fringe pixels) built around one cohesive design:
+  - Core & Talking: `idle`, `mouth_half`, `happy`, `blink`, `wink`
+  - Smug Queen Trio: `smug`, `smug_half`, `smug_talk` *(peeking anime fang!)*
+  - Big Emotions: `excited` *(starry irises)*, `blush`, `cry` *(glossy tears)*, `angry`, `surprised`
+  - Evil Rooki Trio: `evil`, `evil_half`, `evil_talk` *(ruby-crimson eyes & double-fang grin!)*
+- **Audio-Reactive 3-State RMS Lip-Sync** (`lipsync.py`, `voice.py`): mouth animation (`closed`, `half_open`, `wide_open`) follows the real playback waveform with EMA smoothing, noise floor, hysteresis, and instant reset on interruption.
+- **Smooth Damped Harmonic Spring Rig** (`stream_overlay.py`, `theme.py`): unified JS physics on OBS (zero conflicting CSS animations!), radial halo glow, HiDPI particles, audio-reactive equalizer bars, auto-blink + playful 10% wink loop, **click-to-headpat heart bursts**, plus the desktop Tk `AnimatedAvatarCanvas`.
+- **Potato-PC & Accessibility Friendly:** honors `prefers-reduced-motion`, `?low_effects=1`, and `?potato=1` (strips halo & image filters, caps particles at 12).
+
+---
+
+## 😈 Two Personalities. One Rook Crown.
+
+<p align="center">
+  <img src="docs/assets/rooki_duality_promo.png" alt="Normal Rooki vs Evil Rooki — 1-click toggle with distinct voice, aura, and identical safety guardrails" width="100%">
+</p>
+
+Flip between **Normal Rooki** and **Evil Rooki** in one click from the **OBS & VTuber Studio**, right inside the **Practice Board** header, or from chat (`!rooki evil` / `!rooki normal`).
+- Timed **2-minute Evil Mode** automatically reverts to Normal when the timer ends.
+- Voice rate/pitch deltas, crimson-violet aura, dedicated ruby-eyed sprites, and theatrical roasts change together — while **chess legality, `ActionGuard`, and Emergency Stop stay 100% locked and identical** in both modes.
+
+---
+
+## 🎬 Go Live in 60 Seconds — 4 Built-In OBS Overlays
+
+<p align="center">
+  <img src="docs/assets/rooki_obs_stream_kit.png" alt="Full 1080p OBS scene mockup showing all 4 Rooki browser sources working together" width="100%">
+</p>
+
+Copy any URL in one click from the **OBS & VTuber Studio** tab (loopback `127.0.0.1:8765` only — zero cloud accounts needed):
+
+| OBS Browser Source | URL | Recommended Size | Themes / Flags |
+|---|---|---|---|
+| **Full Stream HUD** | `http://127.0.0.1:8765/overlay` | `780 × 260` | `?theme=neon` *(default Rooki Plum)*, `cozy`, `minimal`, `?potato=1` |
+| **Transparent 2.5D VTuber** | `http://127.0.0.1:8765/avatar` | `512 × 512` | `?low_effects=1`, `?potato=1` *(click avatar to headpat!)* |
+| **Live Chessboard + Eval Bar** | `http://127.0.0.1:8765/board` | `560 × 560` | `?theme=rooki_plum` *(default)*, `classic`, `ocean`, `midnight` |
+| **Subtitles / Captions Bar** | `http://127.0.0.1:8765/captions` | `900 × 110` | `?theme=neon`, `cozy`, `minimal` |
+| **Live JSON Snapshot** | `http://127.0.0.1:8765/state` | — | `lip_rms`, `lip_mouth`, `active_effects`, `profile`, `eval_white_pct`, `fen` |
+
+Also includes a built-in **Studio Soundboard**, reusable non-overlapping live shoutout speech with **🔇 Stop**, **Auto VOD Highlight / Clip Logger** (`highlights.py`), **Zero-Dead-Air Stream Director** (`stream_director.py`), and optional OBS WebSocket v5 automation (`obs_integration.py`).
+
+---
+
+## ♟️ Two Ways to Play Immediately
+
+### 1. Built-in Interactive Practice Board *(Zero Calibration)*
+Click **Play Solo vs Rooki** (or **🧩 Tactical Puzzles** / **📡 Go Live Stream**) in the Control Center — or run `rooki-play`:
+- **6 board themes:** `rooki_plum` *(flagship default!)*, `classic`, `wood`, `ocean`, `midnight`, `lichess_wood`.
+- Drag-and-click play, legal-move dots, promotion picker (`Q`/`R`/`B`/`N`), chess clocks, replay scrubber, `FEN`/`PGN` import & copy, **Ask Rooki** offline bar, **Hint** arrow, **Chat Vote** polls, live verified eval bar, opening recognition, **XP/Level/Achievements Training Arc**, and post-game coaching review.
+
+### 2. Live Screen Vision Companion *(Permitted Local / Analysis Boards)*
+1. Open your permitted local practice board (or click **🎯 Vision Target** in the Control Center).
+2. In **Play & Vision**, pick the target window, operating mode (`observe`, `analysis`, `assisted_play`, `practice_automation`, `stream`), and playing style, then click **Launch Vision Companion**.
+   - **Real-time move tracking:** `BoardMotionDetector` verifies board stability fast, with **64/64 orientation checks** and live Stockfish eval swings.
+   - **Easy calibration:** tick **Bootstrap Move-1 Board**, use **📸 Auto-Calibrate Move-1 Pic**, or open **🎨 Manual Calibrator** (`S` saves a frame, `Z` undoes).
+3. Monitor everything from the **Rooki-themed Floating Live HUD** (`Start Game`, `Approve Move`, `Pause`, `Resume`, `Rescan`, `Flip`, `Preview`, `Mute`, `Diag`, click-to-headpat avatar, and red **`E-STOP`**). Global kill-switch: **`Ctrl+Shift+Esc`**.
+
+---
+
+## 💬 Multi-Platform Live Chat & Privacy-First Memory
+
+Open the **Stream Chat** tab inside the Control Center:
+
+| Platform | Easiest Setup *(Read + Voice Replies)* | Optional Full Bot *(Also Post Written Replies)* |
+|---|---|---|
+| **Twitch** | **Zero tokens required!** Enter your channel name and click **Connect Live Chat** (anonymous WebSocket IRC). | Paste `Client ID` + `Access Token` (`user:read:chat`, `user:write:chat`) — stored privately in `.env`. |
+| **YouTube Live** | Paste your live watch URL (or 11-char Video ID) + `YouTube Data API v3 Key`. | Optional `YouTube OAuth Token` (`youtube.force-ssl`) in `.env`. |
+| **Kick** | **Zero API keys required!** Enter your Kick channel slug (optional Chatroom ID). | Optional `Kick Access Token` in `.env`. |
+
+- **Smart filtering & commands:** skips spam/duplicates and blocks prompt-injection attempts; answers `@rooki` mentions, board/eval/opening questions, move legality checks, and streamer commands (`!rooki clip`, `stats`, `hint`, `hype`, `roast`, `evil`, `normal`).
+- **Per-viewer SQLite memory** (`data/rooki_memory.sqlite3`): platform-scoped profiles (`platform:id`) with immediate viewer opt-out/deletion (`!rookimemory off`, `!rookimemory on`, `!rookiforget`), retention pruning, sensitive-data filtering, and a creator **Viewer Profiles** inspector in **Health & Memory**.
+- **Optional Fact-Grounded LLM** (`llm_commentary.py`): supports local [Ollama](https://ollama.com/) (`http://127.0.0.1:11434/v1`) or any OpenAI-compatible HTTP endpoint — strictly validated JSON output, grounded on verified chess facts, zero action execution, short timeout, and **100% deterministic offline fallback**.
+- **Built-in Offline Chat Simulator:** test viewer comments, mod commands, and voice answers before going live.
+
+---
+
+## 🎙️ Expressive Human Voice & Offline Stockfish
+
+- **Tier 1 — Expressive Neural Voice *(Recommended)*:** free Microsoft Neural voice via `edge-tts` — defaults to natural young-adult **`en-US-AvaMultilingualNeural`** at `0.0st` pitch shift with clause-aware emotion prosody (`voice_prosody.py`: excitement, smug confidence, gentle empathy, fired-up energy, shy warmth, dramatic shock).
+- **Tier 2 — 100% Offline Fallback:** warm local Windows SAPI fallback that works with zero internet.
+- **Offline Mic Commands *(Optional)*:** drop `vosk-model-small-en-us-0.15` into `data/` and say **“Hey Rooki”** (or press **F2**) for echo-guarded commands (`pause`, `resume`, `rescan`, `status`, `explain move`, `evaluation`, `last move`, `approve move`, `reject move`, `mute`, `unmute`, `I am white/black`, **`emergency stop`**).
+- **Stockfish *(Optional)*:** drop Stockfish into `./stockfish/` or browse to the `.exe` in **Setup & Voice**. Without Stockfish, Rooki uses her built-in alpha-beta `StrategicBrain`.
+
+---
+
+## 🛠️ CLI Entry Points
 
 | Command | Purpose |
 |---|---|
-| `rooki` / `python -m rooki` | Launch the Desktop Control Center GUI |
-| `rooki-play` / `python -m rooki --play` | Launch the built-in interactive Practice Board vs Rooki |
-| `python -m rooki --vision-target` | Launch built-in Practice Board in clean Vision Target mode |
-| `rooki-vision` / `python -m rooki.vision` | Launch live screen vision companion directly |
-| `rooki-setup` / `python -m rooki.setup_wizard` | Run guided first-time setup & auto-discovery |
-| `rooki-check` / `python -m rooki.diagnostics` | Run privacy-safe preflight checks |
-| `python -m rooki.stream_smoke` | Run offline chess -> personality -> OBS overlay -> checkpoint smoke test |
+| `rooki` / `python -m rooki` | Launch the Royal-Plum Desktop Control Center |
+| `rooki-play` / `python -m rooki --play` | Launch the built-in Practice Board vs Rooki |
+| `python -m rooki --puzzles` | Launch Tactical Chess Puzzle Trainer mode |
+| `python -m rooki --vision-target` | Launch Practice Board in clean Vision Target mode |
+| `rooki-vision` / `python -m rooki.vision` | Launch live Screen Vision Companion directly |
+| `rooki-setup` / `python -m rooki.setup_wizard` | Guided first-time setup & auto-discovery |
+| `rooki-check` / `python -m rooki.diagnostics` | Privacy-safe system preflight (20 checks) |
+| `python -m rooki.stream_smoke` | Offline chess → personality → OBS → checkpoint smoke test |
 | `python -m rooki.calibrate --image <file>` | Interactive auto-detecting piece theme calibrator |
-| `python -m rooki.notebook --help` | Inspect, search, export, or delete local memory & learning patterns |
+| `python -m rooki.notebook --help` | Inspect, search, export, or delete local memory |
 
 ---
 
-## OBS Streaming Overlays & Living 2.5D Anime Rook VTuber (100% Local)
+## 🛡️ Fair-Play, Safety & Privacy Boundaries
 
-Rooki ships with 10 custom transparent 2D Anime Rook-inspired VTuber sprites (9 expressions: `idle`, `happy`, `smug`, `surprised`, `blink`, `excited`, `blush`, `cry`, `angry` + `rooki_mouth_half.png` for 3-state audio-reactive RMS lip-sync).
-
-**Phase 1 & 2 Highlights (v2.4 — Feature Branch):**
-- **Audio-Reactive RMS Lip-Sync (`lipsync.py`, `voice.py`):** Mouth animation (`closed`, `half_open`, `wide_open`) follows actual playback audio with EMA smoothing, noise floor, hysteresis, and immediate reset on stop or interruption.
-- **2.5D Spring Motion & Bounded Canvas Effects (`avatar_director.py`, `stream_overlay.py`):** Frame-rate-independent damped spring bounce/sway, verified-event particle bursts (`golden_sparkles`, `chess_pieces`, `checkmate_burst`, `hearts`, `star_burst`, `rain_shake`, `evil_aura`), automatic hidden-tab pause, `prefers-reduced-motion`, and `?low_effects=1` mode.
-- **Normal & Evil Rooki Profiles (`personality_profiles.py`):** 1-click toggle and timed Evil mode (with auto-return to Normal, vocal rate/pitch deltas, crimson-violet aura, and identical safety guardrails).
-- **Fact-Grounded Optional LLM Commentary (`llm_commentary.py`):** Provider-neutral adapter (local Ollama + OpenAI-compatible HTTP) with strict JSON contract validation, verified-move grounding, action-pattern rejection, short timeouts, stale-state discard, and 100% offline deterministic fallback.
-- **Platform-Scoped Viewer Memory (`memory.py`, `chat_responder.py`):** Minimal local SQLite profiles (`data/rooki_memory.sqlite3`) keyed by `platform:id` with `!rookimemory off`, `!rookimemory on`, `!rookiforget`, sensitive-data filtering, retention pruning, and a Creator Viewer Inspector/Delete dialog in **Health & Memory**.
-- **Zero-Dead-Air Stream Director (`stream_director.py`, `commentary_scheduler.py`):** Deterministic silence-aware planner with creator-speech preemption, cooldowns, 10-minute ambient rate caps, Quiet Mode toggle, and Emergency Stop override.
-
-When OBS overlay is enabled (default port `8765`, loopback `127.0.0.1` only):
-- **`http://127.0.0.1:8765/overlay`** — Full streamer HUD (2.5D Anime Rook VTuber, captions, verified eval bar, opening name, moves, mic badge)
-- **`http://127.0.0.1:8765/avatar`** — Transparent full-size animated 2.5D Anime Rook VTuber (supports `?low_effects=1`)
-- **`http://127.0.0.1:8765/board`** — Live borderless chessboard + eval bar
-- **`http://127.0.0.1:8765/captions`** — Clean subtitle bar only
-- **`http://127.0.0.1:8765/state`** — Live JSON state snapshot (includes `lip_rms`, `lip_mouth`, `active_effects`, `profile`, `aura`)
-
-Optional OBS WebSocket v5 automation is available via `rooki.obs_integration` (requires `OBS_WS_PASSWORD` in `.env` if enabled; Rooki runs completely fine without OBS).
+- **Permitted environments only:** screen automation is strictly for local practice boards, analysis boards, and environments that explicitly allow automation — **never** automate rated games against unsuspecting humans or bypass platform fair-play controls.
+- **Verification before action:** every move passes `ActionGuard` and `EmergencyStopController` checks, and reported moves require independent post-move verification. LLMs can **never** pick illegal moves, run commands, or alter settings.
+- **Local-first & private:** `.env`, `data/`, and `logs/` stay untracked in Git. Secrets are never stored in `settings.json` or logged, and local memory can be exported or wiped at any time.
 
 ---
 
-## Easy Multi-Platform Live Comment Section & AI Replies (Twitch • YouTube Live • Kick)
-
-Open the **Stream Chat & Platforms** tab inside the Rooki Control Center (`Launch_Rooki.bat` / `rooki`):
-
-| Platform | Easiest Setup (Read & Speak Replies Aloud) | Full Setup (Also Post Written Replies in Chat) |
-|---|---|---|
-| **Twitch** | **Zero tokens required!** Enter ONLY your Twitch channel name and click **Connect Live Chat** (uses official anonymous Twitch WebSocket IRC). | Optional: paste `Client ID` + `Access Token` (`user:read:chat`, `user:write:chat`) — saved privately in `.env`. |
-| **YouTube Live** | Paste your YouTube Live watch URL (or 11-char Video ID) + `YouTube Data API v3 Key`. | Optional: add `YouTube OAuth Token` (`youtube.force-ssl`) in `.env`. |
-| **Kick** | **Zero API keys required!** Enter ONLY your Kick channel slug (and optional Chatroom ID). | Optional: add `Kick Access Token` in `.env`. |
-
-### Smart "Read and Answer If Needed" AI Responder
-- **Automatically filters noise:** Skips emote/hype spam (`lol`, `pog`, `gg`), duplicates, and prompt-injection attempts while enforcing per-user & global rate limits.
-- **Answers when relevant:** Responds to direct mentions (`@rooki` / `Hey Rooki`), viewer questions (turn, opening, verified eval, last move, move explanation), `!rooki` commands, and checks whether viewer move suggestions (`"play Nf3!"`) are actually legal on the live verified board!
-- **Optional free-form LLM brain:** Tick **Enable optional Ollama / LLM chat brain** (works out-of-the-box with local [Ollama](https://ollama.com/) at `http://127.0.0.1:11434/v1` or any OpenAI-compatible API).
-- **Built-in Chat Simulator:** Test viewer comments, mod commands, and Rooki's spoken + written answers right inside the Control Center before going live.
-
----
-
-## Optional Stockfish & Offline Voice Setup
-
-- **Stockfish (optional):** Download Stockfish from [stockfishchess.org](https://stockfishchess.org/download/), extract into `./stockfish/` or select the `.exe` in the **Setup & Devices** tab (or set `STOCKFISH_PATH` in `.env`). Without Stockfish, Rooki seamlessly falls back to her local alpha-beta `StrategicBrain`.
-- **Offline Voice Commands (optional):** Extract `vosk-model-small-en-us-0.15` into `data/vosk-model-small-en-us-0.15` (or browse in **Setup & Devices**). Say **"Hey Rooki"** or press **F2** for commands: `pause`, `resume`, `rescan`, `status`, `explain move`, `evaluation`, `last move`, `approve move`, `reject move`, `mute`, `unmute`, `I am white/black`, or **`emergency stop`** (honored immediately). TTS echo guarding prevents Rooki from reacting to her own voice.
-- **Cute Anime Girl Voice (2-tier TTS):**
-  - **Tier 1 (Neural Girl Voices — Recommended):** Free Microsoft Neural voices via `edge-tts` (`en-US-AnaNeural`, `en-GB-MaisieNeural`, `en-US-AriaNeural`, `en-US-JennyNeural`, `en-US-MichelleNeural`) with mood-responsive pitch & speed. Click **⬇ Neural Voice** in **Setup & Devices** (or run `.\setup_rooki.ps1`) to install.
-  - **Tier 2 (100% Offline Cute Fallback):** Automatically pitch-lifts installed local Windows SAPI voices (`+2.8` semitones configurable slider in **Setup & Devices**) so Rooki sounds youthful and cute even completely offline.
-
----
-
-## Fair-Play, Safety & Privacy Boundaries
-
-- **Permitted environments only:** Screen automation is strictly intended for local practice boards, analysis boards, and environments that explicitly permit automation. **Never** automate rated games against unsuspecting human opponents or bypass platform fair-play/anti-cheat controls.
-- **Verification before action:** Every move passes `ActionGuard` and `EmergencyStopController` checks, and reported successful moves require independent post-move visual/board verification.
-- **Local-first & private:** `.env`, `data/`, and `logs/` are ignored by Git. Credentials are never logged, never stored in `settings.json`, and redacted from event/diagnostic exports. Memory can be exported or cleared at any time.
-
----
-
-## Documentation
+## 📚 Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Character Bible](docs/CHARACTER_BIBLE.md)
@@ -135,3 +179,7 @@ Open the **Stream Chat & Platforms** tab inside the Rooki Control Center (`Launc
 - [Security & Privacy](docs/SECURITY.md)
 - [Testing & Quality](docs/TESTING.md)
 - [Changelog](CHANGELOG.md)
+
+<p align="center">
+  <sub>\*Core chess play, 16-sprite VTuber, OBS overlays, offline voice fallback, and Twitch/Kick read-only chat require zero API keys.</sub>
+</p>
