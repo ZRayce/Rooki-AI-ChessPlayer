@@ -577,13 +577,19 @@ def run_live_preview(
                     controls.set_live_data(
                         avatar_state=state_txt,
                         lip_mouth=("closed" if not active else "half_open"),
+                        lip_rms=("0" if not active else "0.25"),
+                        profile=profile_manager.active_name,
                     )
 
             def _on_lipsync(lip) -> None:
                 if overlay_state is not None:
                     overlay_state.update(lip_rms=lip.rms, lip_mouth=lip.mouth)
                 if controls is not None:
-                    controls.set_live_data(lip_mouth=lip.mouth)
+                    controls.set_live_data(
+                        lip_mouth=lip.mouth,
+                        lip_rms=f"{lip.rms:.3f}",
+                        profile=profile_manager.active_name,
+                    )
 
             speech = SpeechOutput(
                 rate=tts_rate,

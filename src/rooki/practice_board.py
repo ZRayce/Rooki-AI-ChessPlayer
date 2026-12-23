@@ -50,6 +50,14 @@ from .stockfish_engine import StockfishEngine
 from .stream_chat import ChatMessage, StreamChatManager
 from .stream_director import StreamDirector
 from .stream_overlay import OverlayState, create_overlay_server
+from .theme import (
+    AnimatedAvatarCanvas,
+    RookiPalette,
+    apply_rooki_ttk_style,
+    apply_rooki_window_icon,
+    bind_button_hover,
+    make_checkered_bar,
+)
 
 
 @dataclass(frozen=True)
@@ -67,6 +75,18 @@ class BoardTheme:
 
 
 THEMES: dict[str, BoardTheme] = {
+    "rooki_plum": BoardTheme(
+        name="Rooki Royal Plum",
+        light_rgb=(239, 233, 250),
+        dark_rgb=(112, 80, 164),
+        highlight_rgb=(246, 201, 69),
+        select_rgb=(192, 132, 252),
+        check_rgb=(244, 63, 94),
+        white_piece_rgb=(252, 250, 255),
+        white_outline_rgb=(36, 22, 60),
+        black_piece_rgb=(32, 22, 48),
+        black_outline_rgb=(228, 214, 248),
+    ),
     "classic": BoardTheme(
         name="Classic Green",
         light_rgb=(238, 238, 210),
@@ -434,7 +454,7 @@ class PracticeBoardApp:
         self.move_poll = MoveVotePoll(duration_seconds=25.0)
         self.replay_ply: int | None = None  # None = viewing live position; int = scrubbing history
         self.orientation = self.settings.orientation
-        self.theme_name = self.settings.practice_board_theme if self.settings.practice_board_theme in THEMES else "classic"
+        self.theme_name = self.settings.practice_board_theme if self.settings.practice_board_theme in THEMES else "rooki_plum"
         self.human_color = chess.WHITE if self.orientation == "white-bottom" else chess.BLACK
         self.selected_square: str | None = None
         self.legal_targets: list[str] = []
@@ -693,6 +713,7 @@ class PracticeBoardApp:
         self._init_optional_voice()
         self._init_optional_overlay()
 
+        p = RookiPalette
         root = tk.Tk()
         title_mode = (
             "Vision Target"
@@ -700,66 +721,80 @@ class PracticeBoardApp:
             else ("Stream Mode" if self.overlay_server is not None else "Solo Play")
         )
         root.title(f"Rooki.exe — {title_mode} Chessboard")
-        root.configure(bg="#141820")
+        root.configure(bg=p.BG_DARK)
+        apply_rooki_window_icon(root, tk)
+        apply_rooki_ttk_style(root, ttk)
         sw = root.winfo_screenwidth()
         sh = root.winfo_screenheight()
-        win_w = min(1040, max(760, sw - 40))
-        win_h = min(730, max(560, sh - 70))
+        win_w = min(1050, max(760, sw - 40))
+        win_h = min(742, max(560, sh - 70))
         root.geometry(f"{win_w}x{win_h}")
         root.minsize(min(760, win_w), min(540, win_h))
 
+        # Signature Rooki checkered hairline accent across the top edge
+        make_checkered_bar(root, tk, height=4).pack(fill="x")
+
         # Auto-fit board cleanly on 720p/768p budget laptops without clipping clocks or buttons
-        board_size = min(608, max(432, ((win_h - 130) // 8) * 8))
-        main = tk.Frame(root, bg="#141820")
+        board_size = min(608, max(432, ((win_h - 138) // 8) * 8))
+        main = tk.Frame(root, bg=p.BG_DARK)
         main.pack(fill="both", expand=True, padx=14, pady=10)
 
         # Left column: top clock strip + [eval bar | chessboard] + bottom clock strip
-        left_col = tk.Frame(main, bg="#141820")
+        left_col = tk.Frame(main, bg=p.BG_DARK)
         left_col.pack(side="left", anchor="n")
 
-        top_bar = tk.Frame(left_col, bg="#1b212c", padx=10, pady=4)
+        top_bar = tk.Frame(
+            left_col, bg=p.BG_CARD, padx=10, pady=4,
+            highlightthickness=1, highlightbackground=p.BORDER,
+        )
         top_bar.pack(fill="x", pady=(0, 6))
         top_player_var = tk.StringVar(value="♟ ROOKI.exe (Black)")
         top_clock_var = tk.StringVar(value="∞")
-        tk.Label(top_bar, textvariable=top_player_var, bg="#1b212c", fg="#cbd5e1", font=("Segoe UI", 9, "bold")).pack(side="left")
-        top_clock_lbl = tk.Label(top_bar, textvariable=top_clock_var, bg="#263144", fg="#e2e8f0", font=("Consolas", 11, "bold"), padx=10, pady=2)
+        tk.Label(top_bar, textvariable=top_player_var, bg=p.BG_CARD, fg=p.TEXT_MUTED, font=("Segoe UI", 9, "bold")).pack(side="left")
+        top_clock_lbl = tk.Label(top_bar, textvariable=top_clock_var, bg=p.SEC_BTN, fg=p.TEXT, font=("Consolas", 11, "bold"), padx=10, pady=2)
         top_clock_lbl.pack(side="right")
 
-        board_row = tk.Frame(left_col, bg="#141820")
+        board_row = tk.Frame(left_col, bg=p.BG_DARK)
         board_row.pack()
 
         # Evaluation bar (left of board)
         eval_canvas = tk.Canvas(
-            board_row, width=22, height=board_size, bg="#252932", highlightthickness=1,
-            highlightbackground="#343c4a",
+            board_row, width=22, height=board_size, bg=p.BG_HEADER, highlightthickness=1,
+            highlightbackground=p.BORDER,
         )
         eval_canvas.pack(side="left", padx=(0, 8), anchor="n")
 
         # Main 8x8 board canvas
         canvas = tk.Canvas(
-            board_row, width=board_size, height=board_size, bg="#141820",
-            highlightthickness=2, highlightbackground="#394354",
+            board_row, width=board_size, height=board_size, bg=p.BG_DARK,
+            highlightthickness=2, highlightbackground=p.BORDER_GLOW,
         )
         canvas.pack(side="left", anchor="n")
 
-        bot_bar = tk.Frame(left_col, bg="#1b212c", padx=10, pady=4)
+        bot_bar = tk.Frame(
+            left_col, bg=p.BG_CARD, padx=10, pady=4,
+            highlightthickness=1, highlightbackground=p.BORDER,
+        )
         bot_bar.pack(fill="x", pady=(6, 0))
         bot_player_var = tk.StringVar(value="You (White)")
         bot_clock_var = tk.StringVar(value="∞")
-        tk.Label(bot_bar, textvariable=bot_player_var, bg="#1b212c", fg="#f8fafc", font=("Segoe UI", 9, "bold")).pack(side="left")
-        bot_clock_lbl = tk.Label(bot_bar, textvariable=bot_clock_var, bg="#263144", fg="#f8fafc", font=("Consolas", 11, "bold"), padx=10, pady=2)
+        tk.Label(bot_bar, textvariable=bot_player_var, bg=p.BG_CARD, fg=p.TEXT, font=("Segoe UI", 9, "bold")).pack(side="left")
+        bot_clock_lbl = tk.Label(bot_bar, textvariable=bot_clock_var, bg=p.SEC_BTN, fg=p.TEXT, font=("Consolas", 11, "bold"), padx=10, pady=2)
         bot_clock_lbl.pack(side="right")
 
         # Sidebar
-        side = tk.Frame(main, bg="#1b212c", padx=12, pady=10)
+        side = tk.Frame(
+            main, bg=p.BG_PANEL, padx=12, pady=10,
+            highlightthickness=1, highlightbackground=p.BORDER_SOFT,
+        )
         side.pack(side="left", fill="both", expand=True, padx=(14, 0))
 
-        avatar_sprites = load_avatar_sprites(tk, size=124)
+        avatar_sprites = load_avatar_sprites(tk, size=112)
         piece_sprite_cache: dict[str, dict[tuple[bool, int], object]] = {}
 
         def get_piece_sprites(theme_key: str) -> dict[tuple[bool, int], object]:
             if theme_key not in piece_sprite_cache:
-                theme_obj = THEMES.get(theme_key, THEMES["classic"])
+                theme_obj = THEMES.get(theme_key, THEMES["rooki_plum"])
                 try:
                     piece_sprite_cache[theme_key] = _build_smooth_piece_sprites(
                         theme_obj,
@@ -771,18 +806,72 @@ class PracticeBoardApp:
                     piece_sprite_cache[theme_key] = {}
             return piece_sprite_cache[theme_key]
 
-        vtuber_card = tk.Frame(side, bg="#18122b", highlightbackground="#7c3aed", highlightthickness=2, padx=8, pady=6)
+        vtuber_card = tk.Frame(side, bg=p.BG_HEADER, highlightbackground=p.VIOLET, highlightthickness=2, padx=8, pady=6)
         vtuber_card.pack(fill="x", pady=(0, 6))
-        avatar_lbl = None
-        if "idle" in avatar_sprites:
-            avatar_lbl = tk.Label(vtuber_card, image=avatar_sprites["idle"], bg="#18122b", bd=0)
-            avatar_lbl.pack(side="left", padx=(0, 8))
-        vt_info = tk.Frame(vtuber_card, bg="#18122b")
+        headpat_state = {"until": 0.0}
+
+        def _on_board_headpat() -> None:
+            headpat_state["until"] = time.monotonic() + 2.2
+            self.avatar_director.trigger_headpat()
+            self.sfx.play("sparkle")
+            line = self.personality.blush_reaction()
+            self.last_commentary = line
+            commentary_var.set(line)
+            if self.overlay_state is not None:
+                self.overlay_state.update(mood="shy", emotion="shy", message=line)
+
+        avatar_canvas: AnimatedAvatarCanvas | None = None
+        if avatar_sprites:
+            avatar_canvas = AnimatedAvatarCanvas(
+                vtuber_card, tk, avatar_sprites, size=112, bg=p.BG_STAGE, on_headpat=_on_board_headpat,
+            )
+            avatar_canvas.canvas.pack(side="left", padx=(0, 8))
+        vt_info = tk.Frame(vtuber_card, bg=p.BG_HEADER)
         vt_info.pack(side="left", fill="both", expand=True)
+        vt_head_row = tk.Frame(vt_info, bg=p.BG_HEADER)
+        vt_head_row.pack(fill="x")
+        vt_title_var = tk.StringVar(
+            value=("😈 EVIL ROOKI" if self.profile_manager.is_evil else "♟ ROOKI.exe")
+        )
         tk.Label(
-            vt_info, text="♟ ROOKI.exe", bg="#18122b", fg="#f4f6fa",
-            font=("Segoe UI", 12, "bold"), anchor="w",
-        ).pack(fill="x")
+            vt_head_row, textvariable=vt_title_var, bg=p.BG_HEADER, fg=p.TEXT,
+            font=("Segoe UI", 11, "bold"), anchor="w",
+        ).pack(side="left")
+
+        evil_pill_var = tk.StringVar(value=("😈 Evil" if self.profile_manager.is_evil else "🌸 Normal"))
+        evil_pill_btn = tk.Button(
+            vt_head_row, textvariable=evil_pill_var,
+            bg=(p.EVIL if self.profile_manager.is_evil else p.SEC_BTN),
+            fg="#ffffff", relief="flat", bd=0, padx=6, pady=2, font=("Segoe UI", 7, "bold"),
+        )
+        evil_pill_btn.pack(side="right")
+
+        def _toggle_board_persona() -> None:
+            prof = self.profile_manager.toggle()
+            is_ev = prof.name == "evil"
+            vt_title_var.set("😈 EVIL ROOKI" if is_ev else "♟ ROOKI.exe")
+            evil_pill_var.set("😈 Evil" if is_ev else "🌸 Normal")
+            evil_pill_btn.configure(bg=(p.EVIL if is_ev else p.SEC_BTN))
+            vtuber_card.configure(highlightbackground=(p.EVIL_GLOW if is_ev else p.VIOLET))
+            line = (
+                "Heh heh heh... Evil Rooki has entered the board. Prepare to suffer!"
+                if is_ev
+                else "Back to normal Rooki! Let's play our best chess together!"
+            )
+            self._speak(line)
+            commentary_var.set(line)
+
+        evil_pill_btn.configure(command=_toggle_board_persona, cursor="hand2")
+        evil_pill_btn.bind(
+            "<Enter>",
+            lambda _e: evil_pill_btn.configure(bg=(p.EVIL_HOVER if self.profile_manager.is_evil else p.SEC_HOVER)),
+            add="+",
+        )
+        evil_pill_btn.bind(
+            "<Leave>",
+            lambda _e: evil_pill_btn.configure(bg=(p.EVIL if self.profile_manager.is_evil else p.SEC_BTN)),
+            add="+",
+        )
 
         mode_var = tk.StringVar(
             value=(
@@ -810,27 +899,31 @@ class PracticeBoardApp:
 
         refresh_level_badge()
 
-        tk.Label(vt_info, textvariable=level_var, bg="#18122b", fg="#fbbf24", font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x")
-        tk.Label(vt_info, textvariable=status_var, bg="#18122b", fg="#7fd7ad", font=("Segoe UI", 9, "bold"), anchor="w", justify="left", wraplength=200).pack(fill="x", pady=(1, 1))
-        tk.Label(vt_info, textvariable=opening_var, bg="#18122b", fg="#c4b5fd", font=("Segoe UI", 8), anchor="w", justify="left", wraplength=200).pack(fill="x")
-        tk.Label(vt_info, textvariable=eval_var, bg="#18122b", fg="#e2e8f0", font=("Segoe UI", 8), anchor="w", justify="left", wraplength=200).pack(fill="x", pady=(1, 0))
-        tk.Label(vt_info, textvariable=captured_var, bg="#18122b", fg="#fde68a", font=("Segoe UI", 8), anchor="w", justify="left", wraplength=200).pack(fill="x", pady=(1, 0))
+        tk.Label(vt_info, textvariable=level_var, bg=p.BG_HEADER, fg=p.GOLD, font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x")
+        tk.Label(vt_info, textvariable=status_var, bg=p.BG_HEADER, fg=p.EMERALD_TEXT, font=("Segoe UI", 9, "bold"), anchor="w", justify="left", wraplength=200).pack(fill="x", pady=(1, 1))
+        tk.Label(vt_info, textvariable=opening_var, bg=p.BG_HEADER, fg=p.LAVENDER, font=("Segoe UI", 8), anchor="w", justify="left", wraplength=200).pack(fill="x")
+        tk.Label(vt_info, textvariable=eval_var, bg=p.BG_HEADER, fg=p.TEXT, font=("Segoe UI", 8), anchor="w", justify="left", wraplength=200).pack(fill="x", pady=(1, 0))
+        tk.Label(vt_info, textvariable=captured_var, bg=p.BG_HEADER, fg=p.GOLD_SOFT, font=("Segoe UI", 8), anchor="w", justify="left", wraplength=200).pack(fill="x", pady=(1, 0))
 
         # Commentary box
-        talk_frame = tk.Frame(side, bg="#232b38", padx=8, pady=7)
+        talk_frame = tk.Frame(
+            side, bg=p.BG_CARD, padx=8, pady=7,
+            highlightthickness=1, highlightbackground=p.BORDER,
+        )
         talk_frame.pack(fill="x", pady=(0, 6))
-        tk.Label(talk_frame, text="ROOKI SAYS", bg="#232b38", fg="#b99aff", font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x")
-        tk.Label(talk_frame, textvariable=commentary_var, bg="#232b38", fg="#f4f6fa", font=("Segoe UI", 9), anchor="w", justify="left", wraplength=310).pack(fill="x", pady=(2, 5))
-        tk.Label(talk_frame, text="MOVE IDEA", bg="#232b38", fg="#7fd7ad", font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x")
-        tk.Label(talk_frame, textvariable=explain_var, bg="#232b38", fg="#dbe4f2", font=("Segoe UI", 9), anchor="w", justify="left", wraplength=310).pack(fill="x", pady=(2, 0))
+        tk.Label(talk_frame, text="ROOKI SAYS", bg=p.BG_CARD, fg=p.LAVENDER, font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x")
+        tk.Label(talk_frame, textvariable=commentary_var, bg=p.BG_CARD, fg=p.TEXT, font=("Segoe UI", 9), anchor="w", justify="left", wraplength=310).pack(fill="x", pady=(2, 5))
+        tk.Label(talk_frame, text="MOVE IDEA", bg=p.BG_CARD, fg=p.EMERALD_TEXT, font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x")
+        tk.Label(talk_frame, textvariable=explain_var, bg=p.BG_CARD, fg=p.TEXT_MUTED, font=("Segoe UI", 9), anchor="w", justify="left", wraplength=310).pack(fill="x", pady=(2, 0))
 
         # Quick Ask Rooki input bar (works 100% offline with zero mic!)
-        ask_row = tk.Frame(side, bg="#1b212c")
+        ask_row = tk.Frame(side, bg=p.BG_PANEL)
         ask_row.pack(fill="x", pady=(0, 6))
         ask_var = tk.StringVar()
         ask_entry = tk.Entry(
-            ask_row, textvariable=ask_var, bg="#111622", fg="#f8fafc",
-            insertbackground="#fff", relief="flat", font=("Segoe UI", 9),
+            ask_row, textvariable=ask_var, bg=p.BG_INPUT, fg=p.TEXT,
+            insertbackground=p.LAVENDER, relief="flat", font=("Segoe UI", 9),
+            highlightthickness=1, highlightbackground=p.BORDER, highlightcolor=p.LAVENDER,
         )
         ask_entry.pack(side="left", fill="x", expand=True, ipady=4, padx=(0, 4))
 
@@ -857,42 +950,47 @@ class PracticeBoardApp:
             commentary_var.set(ans)
 
         ask_entry.bind("<Return>", ask_rooki)
-        tk.Button(
+        ask_btn = tk.Button(
             ask_row, text="Ask Rooki", command=ask_rooki,
-            bg="#6d28d9", fg="#fff", relief="flat", padx=9, pady=4, font=("Segoe UI", 8, "bold"),
-        ).pack(side="right")
+            bg=p.VIOLET, fg="#fff", activebackground=p.VIOLET_HOVER, relief="flat", padx=9, pady=4, font=("Segoe UI", 8, "bold"),
+        )
+        ask_btn.pack(side="right")
+        bind_button_hover(ask_btn, p.VIOLET, p.VIOLET_HOVER)
 
         # Compact 2-column selectors (Difficulty, Clock, Style, Theme, Mode)
-        ctrl_grid = tk.Frame(side, bg="#1b212c")
+        ctrl_grid = tk.Frame(side, bg=p.BG_PANEL)
         ctrl_grid.pack(fill="x", pady=(0, 6))
-        tk.Label(ctrl_grid, text="Skill:", bg="#1b212c", fg="#b8c4d8", font=("Segoe UI", 8)).grid(row=0, column=0, sticky="w", pady=2)
+        tk.Label(ctrl_grid, text="Skill:", bg=p.BG_PANEL, fg=p.TEXT_MUTED, font=("Segoe UI", 8)).grid(row=0, column=0, sticky="w", pady=2)
         diff_combo = ttk.Combobox(ctrl_grid, textvariable=diff_var, values=tuple(d.value for d in DifficultyLevel), state="readonly", width=11)
         diff_combo.grid(row=0, column=1, sticky="ew", padx=(4, 8), pady=2)
 
-        tk.Label(ctrl_grid, text="Clock:", bg="#1b212c", fg="#b8c4d8", font=("Segoe UI", 8)).grid(row=0, column=2, sticky="w", pady=2)
+        tk.Label(ctrl_grid, text="Clock:", bg=p.BG_PANEL, fg=p.TEXT_MUTED, font=("Segoe UI", 8)).grid(row=0, column=2, sticky="w", pady=2)
         clock_combo = ttk.Combobox(ctrl_grid, textvariable=clock_var, values=tuple(TIME_CONTROLS.keys()), state="readonly", width=11)
         clock_combo.grid(row=0, column=3, sticky="ew", padx=(4, 0), pady=2)
 
-        tk.Label(ctrl_grid, text="Style:", bg="#1b212c", fg="#b8c4d8", font=("Segoe UI", 8)).grid(row=1, column=0, sticky="w", pady=2)
+        tk.Label(ctrl_grid, text="Style:", bg=p.BG_PANEL, fg=p.TEXT_MUTED, font=("Segoe UI", 8)).grid(row=1, column=0, sticky="w", pady=2)
         style_combo = ttk.Combobox(ctrl_grid, textvariable=style_var, values=tuple(s.value for s in PlayingStyle), state="readonly", width=11)
         style_combo.grid(row=1, column=1, sticky="ew", padx=(4, 8), pady=2)
 
-        tk.Label(ctrl_grid, text="Theme:", bg="#1b212c", fg="#b8c4d8", font=("Segoe UI", 8)).grid(row=1, column=2, sticky="w", pady=2)
+        tk.Label(ctrl_grid, text="Theme:", bg=p.BG_PANEL, fg=p.TEXT_MUTED, font=("Segoe UI", 8)).grid(row=1, column=2, sticky="w", pady=2)
         theme_combo = ttk.Combobox(ctrl_grid, textvariable=theme_var, values=tuple(THEMES.keys()), state="readonly", width=11)
         theme_combo.grid(row=1, column=3, sticky="ew", padx=(4, 0), pady=2)
 
-        tk.Label(ctrl_grid, text="Mode:", bg="#1b212c", fg="#b8c4d8", font=("Segoe UI", 8)).grid(row=2, column=0, sticky="w", pady=2)
+        tk.Label(ctrl_grid, text="Mode:", bg=p.BG_PANEL, fg=p.TEXT_MUTED, font=("Segoe UI", 8)).grid(row=2, column=0, sticky="w", pady=2)
         mode_combo = ttk.Combobox(ctrl_grid, textvariable=mode_var, values=("vs_rooki", "puzzles", "vision_target"), state="readonly", width=11)
         mode_combo.grid(row=2, column=1, columnspan=3, sticky="ew", padx=(4, 0), pady=2)
         ctrl_grid.columnconfigure(1, weight=1)
         ctrl_grid.columnconfigure(3, weight=1)
 
         # Scrollable Move History box with Replay Scrubbing + FEN/PGN Import + Copy PGN
-        hist_frame = tk.Frame(side, bg="#232b38", padx=8, pady=6)
+        hist_frame = tk.Frame(
+            side, bg=p.BG_CARD, padx=8, pady=6,
+            highlightthickness=1, highlightbackground=p.BORDER,
+        )
         hist_frame.pack(fill="both", expand=True, pady=(0, 6))
-        hist_head = tk.Frame(hist_frame, bg="#232b38")
+        hist_head = tk.Frame(hist_frame, bg=p.BG_CARD)
         hist_head.pack(fill="x")
-        tk.Label(hist_head, text="MOVES  (H=Hint • F=Flip • Ctrl+Z=Undo)", bg="#232b38", fg="#7fd7ad", font=("Segoe UI", 7, "bold"), anchor="w").pack(side="left")
+        tk.Label(hist_head, text="MOVES  (H=Hint • F=Flip • Ctrl+Z=Undo)", bg=p.BG_CARD, fg=p.EMERALD_TEXT, font=("Segoe UI", 7, "bold"), anchor="w").pack(side="left")
 
         def copy_pgn() -> None:
             pgn_txt = str(chess.pgn.Game.from_board(self.board))
@@ -905,14 +1003,15 @@ class PracticeBoardApp:
 
             dlg = tk.Toplevel(root)
             dlg.title("Load FEN Position or PGN Game")
-            dlg.configure(bg="#161b26")
+            dlg.configure(bg=p.BG_PANEL)
             dlg.geometry("460x260")
             dlg.transient(root)
+            apply_rooki_window_icon(dlg, tk)
             tk.Label(
                 dlg, text="Paste a chess FEN string OR a full PGN game below:",
-                bg="#161b26", fg="#e2e8f0", font=("Segoe UI", 9, "bold"), anchor="w",
+                bg=p.BG_PANEL, fg=p.TEXT, font=("Segoe UI", 9, "bold"), anchor="w",
             ).pack(fill="x", padx=12, pady=(10, 4))
-            txt = tk.Text(dlg, height=8, bg="#0f141e", fg="#f8fafc", insertbackground="#fff", font=("Consolas", 9), relief="flat", padx=8, pady=6)
+            txt = tk.Text(dlg, height=8, bg=p.BG_INPUT, fg=p.TEXT, insertbackground=p.LAVENDER, font=("Consolas", 9), relief="flat", padx=8, pady=6)
             txt.pack(fill="both", expand=True, padx=12, pady=4)
 
             def _apply() -> None:
@@ -944,27 +1043,35 @@ class PracticeBoardApp:
                 self._speak("Ooh, custom position loaded! Let's analyze and play from here!")
                 draw_board()
 
-            bf = tk.Frame(dlg, bg="#161b26")
+            bf = tk.Frame(dlg, bg=p.BG_PANEL)
             bf.pack(fill="x", padx=12, pady=8)
-            tk.Button(bf, text="Load Position", command=_apply, bg="#15803d", fg="#fff", relief="flat", padx=12, pady=5, font=("Segoe UI", 9, "bold")).pack(side="left")
-            tk.Button(bf, text="Cancel", command=dlg.destroy, bg="#303c52", fg="#fff", relief="flat", padx=10, pady=5).pack(side="right")
+            b_load = tk.Button(bf, text="Load Position", command=_apply, bg=p.EMERALD, fg="#fff", relief="flat", padx=12, pady=5, font=("Segoe UI", 9, "bold"))
+            b_load.pack(side="left")
+            bind_button_hover(b_load, p.EMERALD, p.EMERALD_HOVER)
+            b_cancel = tk.Button(bf, text="Cancel", command=dlg.destroy, bg=p.SEC_BTN, fg="#fff", relief="flat", padx=10, pady=5)
+            b_cancel.pack(side="right")
+            bind_button_hover(b_cancel, p.SEC_BTN, p.SEC_HOVER)
 
-        tk.Button(
+        b_cpgn = tk.Button(
             hist_head, text="Copy PGN", command=copy_pgn,
-            bg="#303c52", fg="#e2e8f0", relief="flat", padx=5, pady=1, font=("Segoe UI", 7, "bold"),
-        ).pack(side="right")
-        tk.Button(
+            bg=p.SEC_BTN, fg=p.TEXT, relief="flat", padx=5, pady=1, font=("Segoe UI", 7, "bold"),
+        )
+        b_cpgn.pack(side="right")
+        bind_button_hover(b_cpgn, p.SEC_BTN, p.SEC_HOVER)
+        b_ifpgn = tk.Button(
             hist_head, text="📥 FEN/PGN", command=import_fen_or_pgn,
-            bg="#3b1d6a", fg="#f5f3ff", relief="flat", padx=5, pady=1, font=("Segoe UI", 7, "bold"),
-        ).pack(side="right", padx=(0, 4))
+            bg=p.VIOLET, fg=p.TEXT, relief="flat", padx=5, pady=1, font=("Segoe UI", 7, "bold"),
+        )
+        b_ifpgn.pack(side="right", padx=(0, 4))
+        bind_button_hover(b_ifpgn, p.VIOLET, p.VIOLET_HOVER)
 
         moves_text = tk.Text(
-            hist_frame, height=3, bg="#19202b", fg="#e6ecf5", font=("Consolas", 9),
+            hist_frame, height=3, bg=p.BG_INPUT, fg=p.TEXT, font=("Consolas", 9),
             relief="flat", wrap="word", state="disabled", padx=6, pady=4,
         )
         moves_text.pack(fill="both", expand=True, pady=(3, 3))
 
-        scrub_row = tk.Frame(hist_frame, bg="#232b38")
+        scrub_row = tk.Frame(hist_frame, bg=p.BG_CARD)
         scrub_row.pack(fill="x")
 
         def scrub_to(target_ply: int | None) -> None:
@@ -989,10 +1096,12 @@ class PracticeBoardApp:
             ("▶", lambda: scrub_delta(1)),
             ("⏭ Live", lambda: scrub_to(None)),
         ):
-            tk.Button(
+            sb = tk.Button(
                 scrub_row, text=lbl, command=fn,
-                bg="#303947", fg="#e2e8f0", relief="flat", padx=6, pady=2, font=("Segoe UI", 7, "bold"),
-            ).pack(side="left", expand=True, fill="x", padx=1)
+                bg=p.SEC_BTN, fg=p.TEXT, relief="flat", padx=6, pady=2, font=("Segoe UI", 7, "bold"),
+            )
+            sb.pack(side="left", expand=True, fill="x", padx=1)
+            bind_button_hover(sb, p.SEC_BTN, p.SEC_HOVER)
 
         def format_moves() -> str:
             replay = self.board.root()
@@ -1025,8 +1134,8 @@ class PracticeBoardApp:
             if self.time_control == "unlimited":
                 top_clock_var.set("∞")
                 bot_clock_var.set("∞")
-                top_clock_lbl.configure(bg="#263144", fg="#94a3b8")
-                bot_clock_lbl.configure(bg="#263144", fg="#94a3b8")
+                top_clock_lbl.configure(bg=p.SEC_BTN, fg=p.TEXT_SUBTLE)
+                bot_clock_lbl.configure(bg=p.SEC_BTN, fg=p.TEXT_SUBTLE)
                 return
 
             top_sec = self.white_time if top_is_white else self.black_time
@@ -1036,11 +1145,11 @@ class PracticeBoardApp:
             top_active = (self.board.turn == chess.WHITE) == top_is_white and not self.board.is_game_over() and not self._flagged_winner
             bot_active = not top_active and not self.board.is_game_over() and not self._flagged_winner
             top_clock_lbl.configure(
-                bg=("#991b1b" if top_sec < 30.0 else ("#5b21b6" if top_active else "#263144")),
+                bg=(p.DANGER if top_sec < 30.0 else (p.VIOLET if top_active else p.SEC_BTN)),
                 fg="#ffffff",
             )
             bot_clock_lbl.configure(
-                bg=("#991b1b" if bot_sec < 30.0 else ("#166534" if bot_active else "#263144")),
+                bg=(p.DANGER if bot_sec < 30.0 else (p.EMERALD if bot_active else p.SEC_BTN)),
                 fg="#ffffff",
             )
 
@@ -1048,11 +1157,11 @@ class PracticeBoardApp:
             eval_canvas.delete("all")
             white_h = round(board_size * self.last_win_chance)
             if self.orientation == "white-bottom":
-                eval_canvas.create_rectangle(0, 0, 22, board_size - white_h, fill="#2e3440", outline="")
-                eval_canvas.create_rectangle(0, board_size - white_h, 22, board_size, fill="#eef2f6", outline="")
+                eval_canvas.create_rectangle(0, 0, 22, board_size - white_h, fill=p.BG_HEADER, outline="")
+                eval_canvas.create_rectangle(0, board_size - white_h, 22, board_size, fill=p.TEXT, outline="")
             else:
-                eval_canvas.create_rectangle(0, 0, 22, white_h, fill="#eef2f6", outline="")
-                eval_canvas.create_rectangle(0, white_h, 22, board_size, fill="#2e3440", outline="")
+                eval_canvas.create_rectangle(0, 0, 22, white_h, fill=p.TEXT, outline="")
+                eval_canvas.create_rectangle(0, white_h, 22, board_size, fill=p.BG_HEADER, outline="")
 
         def _display_board() -> chess.Board:
             if self.replay_ply is None or self.replay_ply >= len(self.board.move_stack):
@@ -1410,9 +1519,10 @@ class PracticeBoardApp:
             status_var.set("Promotion! Press Q, R, B, or N (or click below)")
             dlg = tk.Toplevel(root)
             dlg.title("Choose promotion")
-            dlg.configure(bg="#1b212c")
+            dlg.configure(bg=p.BG_HEADER)
             dlg.transient(root)
             dlg.grab_set()
+            apply_rooki_window_icon(dlg, tk)
 
             def pick(piece_type: int) -> None:
                 self._pending_promo = None
@@ -1422,10 +1532,12 @@ class PracticeBoardApp:
                     apply_player_move(mv)
 
             for label, pt in (("Queen (Q)", chess.QUEEN), ("Rook (R)", chess.ROOK), ("Bishop (B)", chess.BISHOP), ("Knight (N)", chess.KNIGHT)):
-                tk.Button(
+                pb = tk.Button(
                     dlg, text=label, command=lambda p=pt: pick(p),
-                    bg="#2f3a4c", fg="#fff", relief="flat", padx=12, pady=8,
-                ).pack(side="left", padx=4, pady=8)
+                    bg=p.VIOLET, fg="#fff", relief="flat", padx=12, pady=8, font=("Segoe UI", 9, "bold"),
+                )
+                pb.pack(side="left", padx=4, pady=8)
+                bind_button_hover(pb, p.VIOLET, p.VIOLET_HOVER)
 
             def on_promo_key(ev) -> None:
                 key_map = {"q": chess.QUEEN, "r": chess.ROOK, "b": chess.BISHOP, "n": chess.KNIGHT}
@@ -1536,11 +1648,11 @@ class PracticeBoardApp:
         mode_combo.bind("<<ComboboxSelected>>", on_mode_change)
 
         # Action buttons
-        btn_row1 = tk.Frame(side, bg="#1b212c")
+        btn_row1 = tk.Frame(side, bg=p.BG_PANEL)
         btn_row1.pack(fill="x", pady=2)
-        btn_row2 = tk.Frame(side, bg="#1b212c")
+        btn_row2 = tk.Frame(side, bg=p.BG_PANEL)
         btn_row2.pack(fill="x", pady=2)
-        btn_row3 = tk.Frame(side, bg="#1b212c")
+        btn_row3 = tk.Frame(side, bg=p.BG_PANEL)
         btn_row3.pack(fill="x", pady=2)
 
         def new_game() -> None:
@@ -1655,38 +1767,43 @@ class PracticeBoardApp:
 
             dlg = tk.Toplevel(root)
             dlg.title("Rooki.exe — Post-Game Coach Review")
-            dlg.configure(bg="#151024")
+            dlg.configure(bg=p.BG_PANEL)
             dlg.geometry("540x420")
             dlg.transient(root)
+            apply_rooki_window_icon(dlg, tk)
 
-            head = tk.Frame(dlg, bg="#1f1638", padx=14, pady=10)
+            head = tk.Frame(dlg, bg=p.BG_HEADER, padx=14, pady=10)
             head.pack(fill="x")
             if "smug" in avatar_sprites:
-                tk.Label(head, image=avatar_sprites["smug"], bg="#1f1638", bd=0).pack(side="left", padx=(0, 12))
-            info = tk.Frame(head, bg="#1f1638")
+                tk.Label(head, image=avatar_sprites["smug"], bg=p.BG_HEADER, bd=0).pack(side="left", padx=(0, 12))
+            info = tk.Frame(head, bg=p.BG_HEADER)
             info.pack(side="left", fill="both", expand=True)
-            tk.Label(info, text="♟ Rooki's Post-Game Coaching", bg="#1f1638", fg="#f5f3ff", font=("Segoe UI", 12, "bold"), anchor="w").pack(fill="x")
-            tk.Label(info, text=f"Opening: {review.opening_name}", bg="#1f1638", fg="#c4b5fd", font=("Segoe UI", 9), anchor="w").pack(fill="x", pady=(2, 0))
-            tk.Label(info, text=f"Analyzer: {review.engine_used}  •  {review.total_plies} plies", bg="#1f1638", fg="#7fd7ad", font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x", pady=(2, 0))
+            tk.Label(info, text="♟ Rooki's Post-Game Coaching", bg=p.BG_HEADER, fg=p.TEXT, font=("Segoe UI", 12, "bold"), anchor="w").pack(fill="x")
+            tk.Label(info, text=f"Opening: {review.opening_name}", bg=p.BG_HEADER, fg=p.LAVENDER, font=("Segoe UI", 9), anchor="w").pack(fill="x", pady=(2, 0))
+            tk.Label(info, text=f"Analyzer: {review.engine_used}  •  {review.total_plies} plies", bg=p.BG_HEADER, fg=p.EMERALD_TEXT, font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x", pady=(2, 0))
 
             body = tk.Text(
-                dlg, bg="#111622", fg="#e2e8f0", font=("Segoe UI", 9),
+                dlg, bg=p.BG_INPUT, fg=p.TEXT, font=("Segoe UI", 9),
                 relief="flat", wrap="word", padx=12, pady=10,
             )
             body.pack(fill="both", expand=True, padx=12, pady=10)
             body.insert("1.0", "KEY TAKEAWAYS & LESSONS:\n\n" + "\n\n".join(f"• {lesson}" for lesson in review.lessons))
             body.configure(state="disabled")
 
-            foot = tk.Frame(dlg, bg="#151024", padx=12, pady=8)
+            foot = tk.Frame(dlg, bg=p.BG_PANEL, padx=12, pady=8)
             foot.pack(fill="x")
-            tk.Button(
+            b_rc = tk.Button(
                 foot, text="📋 Copy Game PGN", command=copy_pgn,
-                bg="#2563eb", fg="#fff", relief="flat", padx=12, pady=6, font=("Segoe UI", 9, "bold"),
-            ).pack(side="left")
-            tk.Button(
+                bg=p.SKY_BTN, fg="#fff", relief="flat", padx=12, pady=6, font=("Segoe UI", 9, "bold"),
+            )
+            b_rc.pack(side="left")
+            bind_button_hover(b_rc, p.SKY_BTN, p.SKY_HOVER)
+            b_rx = tk.Button(
                 foot, text="Close", command=dlg.destroy,
-                bg="#303c52", fg="#fff", relief="flat", padx=14, pady=6, font=("Segoe UI", 9),
-            ).pack(side="right")
+                bg=p.SEC_BTN, fg="#fff", relief="flat", padx=14, pady=6, font=("Segoe UI", 9),
+            )
+            b_rx.pack(side="right")
+            bind_button_hover(b_rx, p.SEC_BTN, p.SEC_HOVER)
 
         def do_emergency_stop() -> None:
             self.emergency_stop.trigger("Emergency stop clicked on Practice Board")
@@ -1721,16 +1838,18 @@ class PracticeBoardApp:
                 self._speak("Chat vote is open! Drop a legal move in chat like e4 or Nf3!")
 
         for parent, specs in (
-            (btn_row1, [("New / Next", new_game, "#176b45"), ("Flip", flip_board, "#303947"), ("Undo", undo_move, "#303947"), ("💡 Hint", request_hint, "#b45309")]),
-            (btn_row2, [("🔊 SFX On" if self.sfx.enabled else "🔇 SFX Off", toggle_sfx, "#2d3a52"), ("🎙 Voice On", toggle_voice_mute, "#2d3a52"), ("Review", show_review, "#394b6b"), ("🗳 Vote", toggle_chat_poll, "#6d28d9")]),
-            (btn_row3, [("EMERGENCY STOP", do_emergency_stop, "#a8242e")]),
+            (btn_row1, [("New / Next", new_game, p.EMERALD, p.EMERALD_HOVER), ("Flip", flip_board, p.SEC_BTN, p.SEC_HOVER), ("Undo", undo_move, p.SEC_BTN, p.SEC_HOVER), ("💡 Hint", request_hint, p.GOLD_BTN, p.GOLD_HOVER)]),
+            (btn_row2, [("🔊 SFX On" if self.sfx.enabled else "🔇 SFX Off", toggle_sfx, p.GHOST_BTN, p.GHOST_HOVER), ("🎙 Voice On", toggle_voice_mute, p.GHOST_BTN, p.GHOST_HOVER), ("Review", show_review, p.SKY_BTN, p.SKY_HOVER), ("🗳 Vote", toggle_chat_poll, p.VIOLET, p.VIOLET_HOVER)]),
+            (btn_row3, [("EMERGENCY STOP", do_emergency_stop, p.DANGER, p.DANGER_HOVER)]),
         ):
-            for text, cmd, bg in specs:
+            for text, cmd, bg, hov in specs:
                 b = tk.Button(
                     parent, text=text, command=cmd, bg=bg, fg="#ffffff",
+                    activebackground=hov, activeforeground="#ffffff",
                     relief="flat", bd=0, font=("Segoe UI", 8, "bold"), padx=6, pady=6,
                 )
                 b.pack(side="left", expand=True, fill="x", padx=2)
+                bind_button_hover(b, bg, hov)
                 if "SFX" in text:
                     sfx_btn_ref["btn"] = b
                 elif "Voice" in text:
@@ -1741,45 +1860,58 @@ class PracticeBoardApp:
         else:
             draw_board()
 
-        # Live 2D VTuber lip-sync, natural eye blinking, and speaking glow ticker
+        # Live 2D VTuber lip-sync, natural eye blinking/winking, smooth breathing & speaking glow ticker
         now_t = time.monotonic()
         avatar_tick_state = {
-            "mouth": False,
-            "last": "idle",
             "next_blink": now_t + random.uniform(2.5, 4.8),
             "blink_until": 0.0,
-            "glow": False,
+            "winking": False,
+            "border": p.VIOLET,
         }
 
         def _tick_avatar() -> None:
-            if avatar_lbl is not None and avatar_sprites:
+            if avatar_canvas is not None and avatar_sprites:
                 now = time.monotonic()
+                is_ev = self.profile_manager.is_evil
                 if now >= avatar_tick_state["next_blink"]:
                     avatar_tick_state["blink_until"] = now + 0.14
+                    avatar_tick_state["winking"] = (not is_ev) and (random.random() < 0.10)
                     avatar_tick_state["next_blink"] = now + random.uniform(2.8, 5.4)
-                blinking = now < avatar_tick_state["blink_until"]
+                blinking = (now < avatar_tick_state["blink_until"]) and not avatar_tick_state["winking"]
+                winking = (now < avatar_tick_state["blink_until"]) and avatar_tick_state["winking"]
+                patting = now < headpat_state["until"]
                 speaking = self._is_speaking
                 lip_mouth = self._lip_mouth if speaking else "closed"
-                emo = "thinking" if self.thinking else self.personality.emotion.value
+                emo = "blush" if patting else ("thinking" if self.thinking else self.personality.emotion.value)
                 sp_key = sprite_key_for_emotion(
                     emo,
                     speaking=speaking,
                     mouth=lip_mouth,
                     blinking=blinking,
+                    winking=winking,
+                    profile=("evil" if is_ev else "normal"),
                 )
-                if sp_key != avatar_tick_state["last"] and sp_key in avatar_sprites:
-                    avatar_lbl.configure(image=avatar_sprites[sp_key])
-                    avatar_tick_state["last"] = sp_key
-                if speaking != avatar_tick_state["glow"]:
-                    avatar_tick_state["glow"] = speaking
-                    vtuber_card.configure(highlightbackground=("#e879f9" if speaking else "#7c3aed"))
+                avatar_canvas.update_frame(
+                    sp_key,
+                    speaking=speaking,
+                    rms=self._lip_rms,
+                    mood=("blush" if patting else emo.strip().casefold()),
+                    evil=is_ev,
+                    now=now,
+                )
+                target_border = p.EVIL_GLOW if is_ev else (p.ORCHID if speaking else p.VIOLET)
+                if target_border != avatar_tick_state["border"]:
+                    avatar_tick_state["border"] = target_border
+                    vtuber_card.configure(highlightbackground=target_border)
+                vt_title_var.set("😈 EVIL ROOKI" if is_ev else "♟ ROOKI.exe")
+                evil_pill_var.set("😈 Evil" if is_ev else "🌸 Normal")
             if self.settings.potato_mode:
-                root.after(110 if self._is_speaking else 260, _tick_avatar)
+                root.after(100 if self._is_speaking else 240, _tick_avatar)
             else:
-                root.after(50 if self._is_speaking else 140, _tick_avatar)
+                root.after(45 if self._is_speaking else 95, _tick_avatar)
 
-        if avatar_lbl is not None:
-            root.after(140, _tick_avatar)
+        if avatar_canvas is not None:
+            root.after(95, _tick_avatar)
 
         # Chess clock countdown loop (only active for timed games after Move 1)
         def _tick_clock() -> None:

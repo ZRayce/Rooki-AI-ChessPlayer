@@ -15,12 +15,18 @@ AVATAR_SPRITE_FILES: dict[str, str] = {
     "happy": "rooki_happy.png",
     "mouth_half": "rooki_mouth_half.png",
     "smug": "rooki_smug.png",
+    "smug_half": "rooki_smug_half.png",
+    "smug_talk": "rooki_smug_talk.png",
     "surprised": "rooki_surprised.png",
     "blink": "rooki_blink.png",
+    "wink": "rooki_wink.png",
     "excited": "rooki_excited.png",
     "blush": "rooki_blush.png",
     "cry": "rooki_cry.png",
     "angry": "rooki_angry.png",
+    "evil": "rooki_evil.png",
+    "evil_half": "rooki_evil_half.png",
+    "evil_talk": "rooki_evil_talk.png",
 }
 
 ALLOWED_AVATAR_FILES = frozenset({*AVATAR_SPRITE_FILES.values(), "rooki_icon.png"})
@@ -33,17 +39,20 @@ def sprite_key_for_emotion(
     mouth_open: bool = False,
     mouth: str | None = None,
     blinking: bool = False,
+    winking: bool = False,
+    profile: str = "normal",
 ) -> str:
-    """Map Rooki's emotion, 3-state lip-sync mouth, and blink state to her anime sprites.
+    """Map Rooki's emotion, 3-state lip-sync mouth, blink/wink, and profile to her 16 anime sprites.
 
     Supports both the v2.4 three-state audio-reactive `mouth` (`closed`, `half_open`,
-    `wide_open`) and legacy `mouth_open: bool` callers.
+    `wide_open`) and legacy `mouth_open: bool` callers, plus dedicated smug/evil talk frames.
     """
     key = (emotion or "amused").strip().casefold()
     resolved_mouth = mouth if mouth in {"closed", "half_open", "wide_open"} else (
         "wide_open" if (speaking and mouth_open) else "closed"
     )
     is_open = speaking and resolved_mouth != "closed"
+    is_evil = (profile or "normal").strip().casefold() == "evil"
 
     if key in {"surprised", "dramatic"}:
         return "surprised"
@@ -52,20 +61,42 @@ def sprite_key_for_emotion(
     if key in {"cry", "heartbreak", "disappointed"}:
         return "cry"
     if key in {"excited", "victory", "celebrating"}:
+        if is_evil:
+            if speaking and resolved_mouth == "wide_open":
+                return "evil_talk"
+            if speaking and resolved_mouth == "half_open":
+                return "evil_half"
+            return "evil"
         return "excited"
+    if key == "wink":
+        return "wink" if not is_open else "happy"
     if key in {"blush", "shy"}:
         if speaking and resolved_mouth == "wide_open":
             return "happy"
         if speaking and resolved_mouth == "half_open":
             return "mouth_half"
         return "blush"
+
+    # Dedicated Evil Rooki trio (ruby-crimson eyes + plum-wine hair + full 3-state lip-sync)
+    if is_evil:
+        if blinking and not is_open:
+            return "blink"
+        if speaking and resolved_mouth == "wide_open":
+            return "evil_talk"
+        if speaking and resolved_mouth == "half_open":
+            return "evil_half"
+        return "evil"
+
     if blinking and not is_open:
         return "blink"
+    if winking and not is_open and key not in {"thinking", "curious"}:
+        return "wink"
+
     if key in {"thinking", "curious", "smug", "confident"}:
         if speaking and resolved_mouth == "wide_open":
-            return "happy"
+            return "smug_talk"
         if speaking and resolved_mouth == "half_open":
-            return "mouth_half"
+            return "smug_half"
         return "smug"
     if speaking and resolved_mouth == "wide_open":
         return "happy"

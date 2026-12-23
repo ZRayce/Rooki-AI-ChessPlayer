@@ -88,16 +88,22 @@ def run_checks(
             "rooki_happy.png",
             "rooki_mouth_half.png",
             "rooki_smug.png",
+            "rooki_smug_half.png",
+            "rooki_smug_talk.png",
             "rooki_surprised.png",
             "rooki_blink.png",
+            "rooki_wink.png",
             "rooki_excited.png",
             "rooki_blush.png",
             "rooki_cry.png",
             "rooki_angry.png",
+            "rooki_evil.png",
+            "rooki_evil_half.png",
+            "rooki_evil_talk.png",
         )
     ]
     if all(_safe_is_file(p) for p in avatar_files):
-        checks.append(Check("2D VTuber avatar", "OK", "10 transparent anime Rook sprites ready (9 expressions + half-open lip-sync)"))
+        checks.append(Check("2D VTuber avatar", "OK", "16 transparent anime Rook sprites ready (normal, smug, wink & evil lip-sync)"))
     else:
         checks.append(Check("2D VTuber avatar", "WARN", "some avatar sprite PNGs are missing in assets/avatar"))
 

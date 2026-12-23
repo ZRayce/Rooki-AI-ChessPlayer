@@ -49,9 +49,12 @@ class OverlayTests(unittest.TestCase):
             self.assertEqual(payload["white_clock"], "5:00")
             self.assertEqual(payload["black_clock"], "4:58")
             for name in (
-                "rooki_idle.png", "rooki_happy.png", "rooki_smug.png",
-                "rooki_surprised.png", "rooki_blink.png", "rooki_excited.png",
-                "rooki_blush.png", "rooki_cry.png", "rooki_angry.png", "rooki_icon.png",
+                "rooki_idle.png", "rooki_happy.png", "rooki_mouth_half.png",
+                "rooki_smug.png", "rooki_smug_half.png", "rooki_smug_talk.png",
+                "rooki_surprised.png", "rooki_blink.png", "rooki_wink.png",
+                "rooki_excited.png", "rooki_blush.png", "rooki_cry.png",
+                "rooki_angry.png", "rooki_evil.png", "rooki_evil_half.png",
+                "rooki_evil_talk.png", "rooki_icon.png",
             ):
                 with _open_local(f"http://127.0.0.1:{port}/assets/{name}", timeout=2) as resp:
                     self.assertEqual(resp.headers.get("Content-Type"), "image/png")

@@ -45,6 +45,14 @@ from .stockfish_engine import StockfishEngine
 from .stream_chat import ChatMessage, StreamChatManager
 from .stream_overlay import OverlayState, create_overlay_server
 from .stream_smoke import run_smoke
+from .theme import (
+    AnimatedAvatarCanvas,
+    RookiPalette,
+    apply_rooki_ttk_style,
+    apply_rooki_window_icon,
+    bind_button_hover,
+    make_checkered_bar,
+)
 from .voice import SpeechOutput, edge_tts_available, list_microphones, list_tts_voices
 
 
@@ -58,6 +66,7 @@ class RookiControlCenter:
         self._children: list[subprocess.Popen] = []
         self._chat_manager: StreamChatManager | None = None
         self._preview_speech: SpeechOutput | None = None
+        self._studio_speech: SpeechOutput | None = None
         self._preview_overlay_state: OverlayState | None = None
         self.highlights = HighlightLogger()
         self._profile_manager = ProfileManager(
@@ -157,57 +166,44 @@ class RookiControlCenter:
         import tkinter as tk
         from tkinter import filedialog, messagebox, ttk
 
+        p = RookiPalette
         root = tk.Tk()
         root.title("Rooki.exe v2.4 — AI Chess Companion & VTuber Studio")
         sw = root.winfo_screenwidth()
         sh = root.winfo_screenheight()
-        win_w = min(980, max(760, sw - 40))
-        win_h = min(760, max(540, sh - 70))
+        win_w = min(1000, max(760, sw - 40))
+        win_h = min(772, max(540, sh - 70))
         root.geometry(f"{win_w}x{win_h}")
         root.minsize(min(720, win_w), min(500, win_h))
-        root.configure(bg="#12161f")
+        root.configure(bg=p.BG_DARK)
+        apply_rooki_window_icon(root, tk)
+        apply_rooki_ttk_style(root, ttk)
 
-        style = ttk.Style()
-        try:
-            style.theme_use("clam")
-        except Exception:
-            pass
-        style.configure("TNotebook", background="#12161f", borderwidth=0)
-        style.configure(
-            "TNotebook.Tab", background="#1e2533", foreground="#dbe4f2",
-            padding=(12, 8), font=("Segoe UI", 9, "bold"),
-        )
-        style.map(
-            "TNotebook.Tab",
-            background=[("selected", "#2d3a52")],
-            foreground=[("selected", "#ffffff")],
-        )
-
-        # Header with live status pills
-        header = tk.Frame(root, bg="#19132b", padx=16, pady=10)
+        # Header with Rooki signature colors & live status pills
+        header = tk.Frame(root, bg=p.BG_HEADER, padx=16, pady=10)
         header.pack(fill="x")
         header_icon_img = None
         icon_path = AVATAR_ASSETS_DIR / "rooki_icon.png"
         if icon_path.is_file():
             try:
                 header_icon_img = load_smooth_tk_image(icon_path, 52, tk)
-                icon_lbl = tk.Label(header, image=header_icon_img, bg="#19132b", bd=0)
+                icon_lbl = tk.Label(header, image=header_icon_img, bg=p.BG_HEADER, bd=0)
                 icon_lbl.image = header_icon_img  # type: ignore[attr-defined]
                 icon_lbl.pack(side="left", padx=(0, 10))
             except Exception:
                 header_icon_img = None
-        title_box = tk.Frame(header, bg="#19132b")
+        title_box = tk.Frame(header, bg=p.BG_HEADER)
         title_box.pack(side="left")
         tk.Label(
             title_box, text="♟  ROOKI.exe  —  AI Chess & VTuber Studio",
-            bg="#19132b", fg="#ffffff", font=("Segoe UI", 13, "bold"), anchor="w",
+            bg=p.BG_HEADER, fg=p.TEXT, font=("Segoe UI", 13, "bold"), anchor="w",
         ).pack(anchor="w")
         tk.Label(
-            title_box, text="1-Click Solo / Stream  •  Potato-PC Ready  •  Expressive Human Voice & 2.5D VTuber",
-            bg="#19132b", fg="#c4b5fd", font=("Segoe UI", 8), anchor="w",
+            title_box, text="16-Sprite Living PNGTuber  •  1-Click Solo / Stream  •  Potato-PC Ready & Human Voice",
+            bg=p.BG_HEADER, fg=p.LAVENDER, font=("Segoe UI", 8), anchor="w",
         ).pack(anchor="w")
 
-        pills_box = tk.Frame(header, bg="#19132b")
+        pills_box = tk.Frame(header, bg=p.BG_HEADER)
         pills_box.pack(side="right")
         has_cal = bool(self.settings.samples_paths and Path(self.settings.samples_paths[0]).is_file())
         cal_pill_var = tk.StringVar(value=("✓ Board Calibrated" if has_cal else "○ Not Calibrated"))
@@ -216,38 +212,50 @@ class RookiControlCenter:
         )
         perf_preset_obj = get_performance_preset(self.settings.performance_preset)
         perf_pill_var = tk.StringVar(value=perf_preset_obj.label)
+        persona_pill_var = tk.StringVar(
+            value=("😈 Evil Rooki" if self._profile_manager.is_evil else "🌸 Rooki")
+        )
         obs_pill_var = tk.StringVar(value="○ OBS Off")
 
+        persona_pill = tk.Label(
+            pills_box, textvariable=persona_pill_var,
+            bg=(p.EVIL if self._profile_manager.is_evil else p.SEC_BTN), fg=p.TEXT,
+            font=("Segoe UI", 8, "bold"), padx=8, pady=3,
+        )
+        persona_pill.pack(side="left", padx=3)
         perf_pill = tk.Label(
             pills_box, textvariable=perf_pill_var,
-            bg=("#92400e" if self.settings.potato_mode else "#1e3a5f"), fg="#fef3c7",
+            bg=(p.GOLD_BTN if self.settings.potato_mode else p.SKY_BTN), fg=p.GOLD_SOFT,
             font=("Segoe UI", 8, "bold"), padx=8, pady=3,
         )
         perf_pill.pack(side="left", padx=3)
         cal_pill = tk.Label(
             pills_box, textvariable=cal_pill_var,
-            bg=("#14532d" if has_cal else "#334155"), fg="#e2e8f0",
+            bg=(p.EMERALD if has_cal else p.SEC_BTN), fg=p.TEXT,
             font=("Segoe UI", 8, "bold"), padx=8, pady=3,
         )
         cal_pill.pack(side="left", padx=3)
         tk.Label(
-            pills_box, textvariable=voice_pill_var, bg="#3b1d6a", fg="#f5f3ff",
+            pills_box, textvariable=voice_pill_var, bg=p.VIOLET, fg=p.TEXT,
             font=("Segoe UI", 8, "bold"), padx=8, pady=3,
         ).pack(side="left", padx=3)
         obs_pill = tk.Label(
-            pills_box, textvariable=obs_pill_var, bg="#334155", fg="#e2e8f0",
+            pills_box, textvariable=obs_pill_var, bg=p.SEC_BTN, fg=p.TEXT_MUTED,
             font=("Segoe UI", 8, "bold"), padx=8, pady=3,
         )
         obs_pill.pack(side="left", padx=(3, 0))
+
+        # Signature Rooki chessboard hairline accent right beneath the header
+        make_checkered_bar(root, tk, height=5).pack(fill="x")
 
         notebook = ttk.Notebook(root)
         notebook.pack(fill="both", expand=True, padx=10, pady=6)
 
         def _make_scrollable_tab(nb, title: str, *, pad_x: int = 12, pad_y: int = 10):
-            outer = tk.Frame(nb, bg="#161b26")
-            canvas = tk.Canvas(outer, bg="#161b26", highlightthickness=0, bd=0)
+            outer = tk.Frame(nb, bg=p.BG_PANEL)
+            canvas = tk.Canvas(outer, bg=p.BG_PANEL, highlightthickness=0, bd=0)
             vbar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
-            inner = tk.Frame(canvas, bg="#161b26", padx=pad_x, pady=pad_y)
+            inner = tk.Frame(canvas, bg=p.BG_PANEL, padx=pad_x, pady=pad_y)
             win_id = canvas.create_window((0, 0), window=inner, anchor="nw")
             canvas.configure(yscrollcommand=vbar.set)
             canvas.pack(side="left", fill="both", expand=True)
@@ -296,7 +304,7 @@ class RookiControlCenter:
         board_theme_var = tk.StringVar(
             value=self.settings.practice_board_theme
             if self.settings.practice_board_theme in BOARD_THEMES
-            else "lichess_wood"
+            else "rooki_plum"
         )
         sfx_var = tk.BooleanVar(value=self.settings.sfx_enabled)
         obs_theme_var = tk.StringVar(
@@ -313,28 +321,28 @@ class RookiControlCenter:
             port = self.settings.obs_overlay_port
             if running:
                 obs_pill_var.set(f"● OBS LIVE :{port}")
-                obs_pill.configure(bg="#15803d", fg="#ffffff")
+                obs_pill.configure(bg=p.EMERALD, fg="#ffffff")
             else:
                 obs_pill_var.set("○ OBS Off")
-                obs_pill.configure(bg="#334155", fg="#e2e8f0")
+                obs_pill.configure(bg=p.SEC_BTN, fg=p.TEXT_MUTED)
 
         # ── TAB 1: PLAY & VISION (EFFORTLESS FOR SOLO, STREAMERS & POTATO PCs) ─
         hw_info = detect_hardware()
         rec_preset = recommend_performance_preset(hw_info)
         perf_card = tk.Frame(
-            tab_play, bg="#1b2333", padx=14, pady=9,
-            highlightthickness=1, highlightbackground="#2b3852",
+            tab_play, bg="#201836", padx=14, pady=9,
+            highlightthickness=1, highlightbackground="#3f2e66",
         )
         perf_card.pack(fill="x", pady=(0, 10))
-        perf_top = tk.Frame(perf_card, bg="#1b2333")
+        perf_top = tk.Frame(perf_card, bg="#201836")
         perf_top.pack(fill="x")
         tk.Label(
             perf_top,
             text=f"⚡ QUICK SETUP & PC PERFORMANCE  ({hw_info.summary} • Recommended: {rec_preset.label})",
-            bg="#1b2333", fg="#fde68a", font=("Segoe UI", 8, "bold"), anchor="w",
+            bg="#201836", fg="#fde68a", font=("Segoe UI", 8, "bold"), anchor="w",
         ).pack(side="left")
         perf_desc_var = tk.StringVar(value=get_performance_preset(self.settings.performance_preset).description)
-        perf_btns_row = tk.Frame(perf_card, bg="#1b2333")
+        perf_btns_row = tk.Frame(perf_card, bg="#201836")
         perf_btns_row.pack(fill="x", pady=(6, 4))
         preset_buttons: dict[str, tk.Button] = {}
 
@@ -342,13 +350,13 @@ class RookiControlCenter:
             applied = apply_performance_preset(self.settings, preset_key, hw=hw_info)
             self.settings.save()
             perf_pill_var.set(applied.label)
-            perf_pill.configure(bg=("#92400e" if applied.potato_mode else "#1e3a5f"))
+            perf_pill.configure(bg=("#b45309" if applied.potato_mode else "#1d4ed8"))
             perf_desc_var.set(applied.description)
             for k, b in preset_buttons.items():
                 active = k == applied.name
                 b.configure(
-                    bg=("#b45309" if (active and k == "potato") else ("#2563eb" if active else "#2a3447")),
-                    fg="#ffffff" if active else "#cbd5e1",
+                    bg=("#b45309" if (active and k == "potato") else ("#1d4ed8" if active else "#312550")),
+                    fg="#ffffff" if active else "#c4b5dc",
                 )
             if self._preview_overlay_state is not None:
                 self._preview_overlay_state.update(
@@ -388,7 +396,7 @@ class RookiControlCenter:
                 try:
                     profile_var.set(str(found_profs[0]))
                     cal_pill_var.set("✓ Board Calibrated")
-                    cal_pill.configure(bg="#14532d")
+                    cal_pill.configure(bg="#15803d")
                 except Exception:
                     pass
             if not Path(".env").is_file() and Path(".env.example").is_file():
@@ -416,8 +424,8 @@ class RookiControlCenter:
             is_cur = self.settings.performance_preset == pk
             btn = tk.Button(
                 perf_btns_row, text=plabel, command=lambda k=pk: _apply_preset_ui(k),
-                bg=("#b45309" if (is_cur and pk == "potato") else ("#2563eb" if is_cur else "#2a3447")),
-                fg="#ffffff" if is_cur else "#cbd5e1",
+                bg=("#b45309" if (is_cur and pk == "potato") else ("#1d4ed8" if is_cur else "#312550")),
+                fg="#ffffff" if is_cur else "#c4b5dc",
                 relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
             )
             btn.pack(side="left", padx=(0, 6))
@@ -425,56 +433,56 @@ class RookiControlCenter:
 
         tk.Button(
             perf_btns_row, text="✨ Auto-Detect PC", command=lambda: _apply_preset_ui("auto"),
-            bg="#334155", fg="#e2e8f0", relief="flat", padx=9, pady=4, font=("Segoe UI", 8, "bold"),
+            bg="#312550", fg="#f5f3ff", relief="flat", padx=9, pady=4, font=("Segoe UI", 8, "bold"),
         ).pack(side="left", padx=(0, 8))
         tk.Button(
             perf_btns_row, text="⚡ 1-Click Auto-Setup", command=_one_click_auto_setup,
             bg="#15803d", fg="#ffffff", relief="flat", padx=12, pady=4, font=("Segoe UI", 8, "bold"),
         ).pack(side="right")
         tk.Label(
-            perf_card, textvariable=perf_desc_var, bg="#1b2333", fg="#94a3b8",
+            perf_card, textvariable=perf_desc_var, bg="#201836", fg="#9281b5",
             font=("Segoe UI", 8), anchor="w", justify="left",
         ).pack(fill="x")
 
         quick_card = tk.Frame(
-            tab_play, bg="#1f2736", padx=14, pady=12,
-            highlightthickness=1, highlightbackground="#2c384e",
+            tab_play, bg="#201836", padx=14, pady=12,
+            highlightthickness=1, highlightbackground="#3f2e66",
         )
         quick_card.pack(fill="x", pady=(0, 10))
         tk.Label(
             quick_card, text="INSTANT CHESS — WORKS FOR CASUAL SOLO PLAY OR LIVE STREAMING",
-            bg="#1f2736", fg="#7fd7ad", font=("Segoe UI", 9, "bold"), anchor="w",
+            bg="#201836", fg="#6ee7b7", font=("Segoe UI", 9, "bold"), anchor="w",
         ).pack(fill="x")
 
-        quick_opts = tk.Frame(quick_card, bg="#1f2736")
+        quick_opts = tk.Frame(quick_card, bg="#201836")
         quick_opts.pack(fill="x", pady=(6, 10))
-        tk.Label(quick_opts, text="Skill:", bg="#1f2736", fg="#cbd5e1", font=("Segoe UI", 9)).pack(side="left")
+        tk.Label(quick_opts, text="Skill:", bg="#201836", fg="#c4b5dc", font=("Segoe UI", 9)).pack(side="left")
         ttk.Combobox(
             quick_opts, textvariable=diff_var, state="readonly", width=11,
             values=tuple(d.value for d in DifficultyLevel),
         ).pack(side="left", padx=(4, 10))
-        tk.Label(quick_opts, text="Clock:", bg="#1f2736", fg="#cbd5e1", font=("Segoe UI", 9)).pack(side="left")
+        tk.Label(quick_opts, text="Clock:", bg="#201836", fg="#c4b5dc", font=("Segoe UI", 9)).pack(side="left")
         ttk.Combobox(
             quick_opts, textvariable=clock_var, state="readonly", width=10,
             values=tuple(TIME_CONTROLS.keys()),
         ).pack(side="left", padx=(4, 10))
-        tk.Label(quick_opts, text="Board:", bg="#1f2736", fg="#cbd5e1", font=("Segoe UI", 9)).pack(side="left")
+        tk.Label(quick_opts, text="Board:", bg="#201836", fg="#c4b5dc", font=("Segoe UI", 9)).pack(side="left")
         ttk.Combobox(
             quick_opts, textvariable=board_theme_var, state="readonly", width=11,
             values=tuple(BOARD_THEMES.keys()),
         ).pack(side="left", padx=(4, 8))
-        tk.Label(quick_opts, text="Talk:", bg="#1f2736", fg="#cbd5e1", font=("Segoe UI", 9)).pack(side="left")
+        tk.Label(quick_opts, text="Talk:", bg="#201836", fg="#c4b5dc", font=("Segoe UI", 9)).pack(side="left")
         ttk.Combobox(
             quick_opts, textvariable=comm_style_var, state="readonly", width=11,
             values=("entertainer", "balanced", "coach"),
         ).pack(side="left", padx=(4, 8))
         tk.Checkbutton(
             quick_opts, text="🔊 SFX", variable=sfx_var,
-            bg="#1f2736", fg="#e2e8f0", selectcolor="#263144",
-            activebackground="#1f2736", activeforeground="#fff", font=("Segoe UI", 9),
+            bg="#201836", fg="#f5f3ff", selectcolor="#251c3d",
+            activebackground="#201836", activeforeground="#fff", font=("Segoe UI", 9),
         ).pack(side="left", padx=(2, 0))
 
-        quick_btns = tk.Frame(quick_card, bg="#1f2736")
+        quick_btns = tk.Frame(quick_card, bg="#201836")
         quick_btns.pack(fill="x")
 
         def _report_spawn_failure(module: str, rc: int, tail: str, log_path: Path) -> None:
@@ -554,19 +562,19 @@ class RookiControlCenter:
         tk.Button(
             quick_btns, text="📡  Go Live Stream",
             command=lambda: launch_practice(stream=True),
-            bg="#7c3aed", fg="#ffffff", activebackground="#8b5cf6", relief="flat",
+            bg="#7c3aed", fg="#ffffff", activebackground="#9333ea", relief="flat",
             font=("Segoe UI", 9, "bold"), padx=12, pady=9,
         ).pack(side="left", padx=(0, 6))
         tk.Button(
             quick_btns, text="🎬  OBS Studio",
             command=lambda: notebook.select(tab_studio),
-            bg="#4c2d73", fg="#ffffff", activebackground="#633b94", relief="flat",
+            bg="#7c3aed", fg="#ffffff", activebackground="#9333ea", relief="flat",
             font=("Segoe UI", 9, "bold"), padx=10, pady=9,
         ).pack(side="left", padx=(0, 6))
         tk.Button(
             quick_btns, text="🎯  Vision Target",
             command=lambda: launch_practice(vision_target=True),
-            bg="#31425e", fg="#ffffff", activebackground="#40567a", relief="flat",
+            bg="#312550", fg="#ffffff", activebackground="#42326b", relief="flat",
             font=("Segoe UI", 9, "bold"), padx=10, pady=9,
         ).pack(side="left")
 
@@ -574,75 +582,105 @@ class RookiControlCenter:
         import random
         import time as _time
 
-        studio_wrap = tk.Frame(tab_studio, bg="#161b26")
+        studio_wrap = tk.Frame(tab_studio, bg=p.BG_PANEL)
         studio_wrap.pack(fill="both", expand=True)
 
-        # Left pane: Live 2D Anime Rook VTuber Stage
-        studio_left = tk.Frame(studio_wrap, bg="#1c1530", highlightbackground="#7c3aed", highlightthickness=2, padx=14, pady=12)
+        # Left pane: Living 16-Sprite 2D Anime Rook VTuber Stage (click Rooki for headpats!)
+        studio_left = tk.Frame(
+            studio_wrap, bg=p.BG_HEADER, highlightbackground=p.VIOLET,
+            highlightthickness=2, padx=14, pady=12,
+        )
         studio_left.pack(side="left", fill="y", padx=(0, 12))
 
-        studio_sprites = load_avatar_sprites(tk, size=228)
+        studio_sprites = load_avatar_sprites(tk, size=220)
         root._studio_sprites = studio_sprites  # type: ignore[attr-defined]
 
         tk.Label(
-            studio_left, text="🎀 2D ANIME ROOK VTUBER", bg="#1c1530", fg="#e9d5ff",
-            font=("Segoe UI", 10, "bold"),
+            studio_left, text="🎀 2D ANIME ROOK VTUBER (CLICK TO PAT!)", bg=p.BG_HEADER, fg=p.LAVENDER,
+            font=("Segoe UI", 9, "bold"),
         ).pack(pady=(0, 6))
-        studio_img_lbl = tk.Label(studio_left, bg="#1c1530", bd=0)
-        if "idle" in studio_sprites:
-            studio_img_lbl.configure(image=studio_sprites["idle"])
-        else:
-            studio_img_lbl.configure(text="(Avatar sprites missing)", fg="#fff", width=26, height=11)
-        studio_img_lbl.pack(pady=4)
-
-        studio_expr_var = tk.StringVar(value="Mood: Cheerful Idle (Auto-Blink On)")
-        tk.Label(studio_left, textvariable=studio_expr_var, bg="#1c1530", fg="#7fd7ad", font=("Segoe UI", 8, "bold")).pack(pady=(4, 6))
 
         studio_state = {
             "base": "idle",
             "speaking": False,
-            "mouth": False,
+            "lip_mouth": "closed",
+            "lip_rms": 0.0,
             "next_blink": _time.monotonic() + random.uniform(2.4, 4.4),
             "blink_until": 0.0,
+            "winking": False,
+            "pat_until": 0.0,
         }
         _STUDIO_EMOTIONS = {
             "idle": ("happy", "amused", "Cheerful Idle"),
             "happy": ("happy", "amused", "Happy Smile"),
             "excited": ("excited", "excited", "Starry-Eyed Hype!"),
             "smug": ("smug", "confident", "Smug / Plotting"),
+            "smug_talk": ("smug", "confident", "Smug Banter"),
             "surprised": ("dramatic", "surprised", "Surprised!"),
             "angry": ("angry", "angry", "Fired Up!"),
             "cry": ("heartbreak", "disappointed", "Teary Heartbreak"),
             "blush": ("shy", "shy", "Shy Blush"),
             "blink": ("happy", "amused", "Happy Blink"),
+            "wink": ("wink", "wink", "Playful Wink!"),
+            "evil": ("evil", "evil", "Evil Rooki!"),
         }
+
+        def _studio_canvas_pat() -> None:
+            studio_state["pat_until"] = _time.monotonic() + 2.0
+            studio_expr_var.set("Mood: Shy Blush (Headpat!)")
+            if self._preview_overlay_state is not None:
+                self._preview_overlay_state.update(mood="shy", emotion="shy", active_effects=["hearts"], motion_energy=0.6)
+            status_bar_var.set("💕 Headpat! Rooki is blushing with hearts!")
+
+        studio_avatar: AnimatedAvatarCanvas | None = None
+        if studio_sprites:
+            studio_avatar = AnimatedAvatarCanvas(
+                studio_left, tk, studio_sprites, size=220, bg=p.BG_STAGE, on_headpat=_studio_canvas_pat,
+            )
+            studio_avatar.canvas.pack(pady=4)
+        else:
+            tk.Label(studio_left, text="(Avatar sprites missing)", bg=p.BG_HEADER, fg=p.TEXT, width=26, height=11).pack(pady=4)
+
+        studio_expr_var = tk.StringVar(value="Mood: Cheerful Idle (16 Sprites • Auto-Blink/Wink)")
+        tk.Label(studio_left, textvariable=studio_expr_var, bg=p.BG_HEADER, fg=p.EMERALD_TEXT, font=("Segoe UI", 8, "bold")).pack(pady=(4, 6))
 
         def set_studio_expr(key: str) -> None:
             studio_state["base"] = key
             mood, emo, label = _STUDIO_EMOTIONS.get(key, ("happy", "amused", key.title()))
             studio_expr_var.set(f"Mood: {label}")
-            if key in studio_sprites:
-                studio_img_lbl.configure(image=studio_sprites[key])
+            if studio_avatar is not None:
+                studio_avatar.update_frame(
+                    key,
+                    speaking=studio_state["speaking"],
+                    rms=float(studio_state["lip_rms"]),
+                    mood=mood,
+                    evil=(self._profile_manager.is_evil or key == "evil"),
+                )
             if self._preview_overlay_state is not None:
                 self._preview_overlay_state.update(mood=mood, emotion=emo)
 
-        expr_grid = tk.Frame(studio_left, bg="#1c1530")
+        expr_grid = tk.Frame(studio_left, bg=p.BG_HEADER)
         expr_grid.pack(fill="x", pady=(2, 6))
         for idx, (k, txt) in enumerate((
             ("idle", "😊 Idle"), ("excited", "⭐ Hype"), ("smug", "😏 Smug"),
             ("surprised", "😱 Shock"), ("angry", "💢 Angry"), ("cry", "🥺 Cry"),
             ("blush", "🌷 Blush"), ("happy", "😄 Talk"), ("blink", "😌 Blink"),
+            ("wink", "😉 Wink"), ("smug_talk", "🗣 Smug"), ("evil", "😈 Evil"),
         )):
-            tk.Button(
+            b_bg = p.EVIL if k == "evil" else p.SEC_BTN
+            b_hov = p.EVIL_HOVER if k == "evil" else p.VIOLET_HOVER
+            eb = tk.Button(
                 expr_grid, text=txt, command=lambda kk=k: set_studio_expr(kk),
-                bg="#3b1d6a", fg="#fff", activebackground="#5b21b6",
-                relief="flat", padx=6, pady=5, font=("Segoe UI", 8, "bold"),
-            ).grid(row=idx // 3, column=idx % 3, sticky="ew", padx=2, pady=2)
+                bg=b_bg, fg="#fff", activebackground=b_hov,
+                relief="flat", padx=5, pady=4, font=("Segoe UI", 8, "bold"),
+            )
+            eb.grid(row=idx // 3, column=idx % 3, sticky="ew", padx=2, pady=2)
+            bind_button_hover(eb, b_bg, b_hov)
         for c in range(3):
             expr_grid.columnconfigure(c, weight=1)
 
         # Normal / Evil Rooki persona switcher + Headpat button
-        persona_row = tk.Frame(studio_left, bg="#1c1530")
+        persona_row = tk.Frame(studio_left, bg=p.BG_HEADER)
         persona_row.pack(fill="x", pady=(4, 2))
         evil_btn_var = tk.StringVar(value="😈 Evil: OFF")
 
@@ -651,41 +689,51 @@ class RookiControlCenter:
             rem = self._profile_manager.remaining_seconds()
             if is_evil and rem is not None:
                 evil_btn_var.set(f"😈 Evil: ON ({int(rem)}s)")
+                persona_pill_var.set(f"😈 Evil ({int(rem)}s)")
             else:
                 evil_btn_var.set("😈 Evil: ON" if is_evil else "😈 Evil: OFF")
-            evil_toggle_btn.configure(bg=("#be123c" if is_evil else "#334155"))
+                persona_pill_var.set("😈 Evil Rooki" if is_evil else "🌸 Rooki")
+            evil_toggle_btn.configure(bg=(p.EVIL if is_evil else p.SEC_BTN))
+            persona_pill.configure(bg=(p.EVIL if is_evil else p.SEC_BTN))
             if self._preview_overlay_state is not None:
                 self._profile_manager.bind(overlay_state=self._preview_overlay_state)
 
         def _toggle_evil_persona() -> None:
             prof = self._profile_manager.toggle()
-            if prof.name == "evil":
-                set_studio_expr("smug")
-            else:
-                set_studio_expr("idle")
+            set_studio_expr("evil" if prof.name == "evil" else "idle")
             _sync_persona_ui()
             status_bar_var.set(f"Persona switched to {prof.display_name}!")
 
         def _timed_evil_persona() -> None:
             prof = self._profile_manager.activate_timed_evil()
-            set_studio_expr("smug")
+            set_studio_expr("evil")
             _sync_persona_ui()
             status_bar_var.set(f"Timed {prof.display_name} activated (auto-returns to Normal)!")
 
         def _studio_headpat() -> None:
             set_studio_expr("blush")
-            if self._preview_overlay_state is not None:
-                self._preview_overlay_state.update(active_effects=["hearts"], motion_energy=0.6)
-            status_bar_var.set("Headpat! Rooki is blushing with hearts!")
+            if studio_avatar is not None:
+                studio_avatar.spawn_burst("♥", p.MOOD_GLOW["blush"], count=7)
+            _studio_canvas_pat()
 
         evil_toggle_btn = tk.Button(
             persona_row, textvariable=evil_btn_var, command=_toggle_evil_persona,
-            bg="#334155", fg="#fff", relief="flat", padx=6, pady=4, font=("Segoe UI", 8, "bold"),
+            bg=p.SEC_BTN, fg="#fff", relief="flat", padx=6, pady=4, font=("Segoe UI", 8, "bold"), cursor="hand2",
         )
         evil_toggle_btn.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        evil_toggle_btn.bind(
+            "<Enter>",
+            lambda _e: evil_toggle_btn.configure(bg=(p.EVIL_HOVER if self._profile_manager.is_evil else p.SEC_HOVER)),
+            add="+",
+        )
+        evil_toggle_btn.bind(
+            "<Leave>",
+            lambda _e: evil_toggle_btn.configure(bg=(p.EVIL if self._profile_manager.is_evil else p.SEC_BTN)),
+            add="+",
+        )
         tk.Button(
             persona_row, text="⏱ 2m Evil", command=_timed_evil_persona,
-            bg="#7f1d1d", fg="#fff", relief="flat", padx=6, pady=4, font=("Segoe UI", 8, "bold"),
+            bg=p.DANGER, fg="#fff", relief="flat", padx=6, pady=4, font=("Segoe UI", 8, "bold"),
         ).pack(side="left", padx=(0, 3))
         tk.Button(
             persona_row, text="💕 Pat", command=_studio_headpat,
@@ -702,50 +750,68 @@ class RookiControlCenter:
             elif self._profile_manager.is_evil and self._profile_manager.remaining_seconds() is not None:
                 _sync_persona_ui()
             now = _time.monotonic()
-            if studio_state["speaking"]:
+            base = studio_state["base"]
+            is_ev = self._profile_manager.is_evil or base == "evil"
+            speaking = studio_state["speaking"]
+            patting = now < studio_state["pat_until"]
+            if now >= studio_state["next_blink"]:
+                studio_state["blink_until"] = now + 0.14
+                studio_state["winking"] = (not is_ev) and (random.random() < 0.10)
+                studio_state["next_blink"] = now + random.uniform(2.8, 5.2)
+            blinking = (base == "idle") and (now < studio_state["blink_until"]) and not studio_state["winking"]
+            winking = (base == "idle") and (now < studio_state["blink_until"]) and studio_state["winking"]
+            if patting:
+                sp = "blush"
+            elif speaking:
                 lip_m = studio_state.get("lip_mouth", "closed")
-                base = studio_state["base"]
-                if base == "excited" and "excited" in studio_sprites:
-                    sp = "excited"
-                elif base == "angry" and "angry" in studio_sprites:
-                    sp = "angry"
-                elif base == "cry" and "cry" in studio_sprites:
-                    sp = "cry"
+                if base in {"excited", "angry", "cry"}:
+                    sp = base
+                elif base in {"smug", "smug_talk"}:
+                    sp = "smug_talk" if lip_m == "wide_open" else ("smug_half" if lip_m == "half_open" else "smug")
+                elif is_ev:
+                    sp = "evil_talk" if lip_m == "wide_open" else ("evil_half" if lip_m == "half_open" else "evil")
                 elif lip_m == "wide_open":
                     sp = "happy"
                 elif lip_m == "half_open" and "mouth_half" in studio_sprites:
                     sp = "mouth_half"
                 else:
                     sp = base if base in studio_sprites else "idle"
-                studio_left.configure(highlightbackground="#e879f9")
             else:
-                studio_left.configure(highlightbackground="#7c3aed")
-                base = studio_state["base"]
-                if base == "idle":
-                    if now >= studio_state["next_blink"]:
-                        studio_state["blink_until"] = now + 0.14
-                        studio_state["next_blink"] = now + random.uniform(2.8, 5.2)
-                    sp = "blink" if (now < studio_state["blink_until"] and "blink" in studio_sprites) else "idle"
+                if blinking:
+                    sp = "blink"
+                elif winking:
+                    sp = "wink"
                 else:
-                    sp = base
-            if sp in studio_sprites:
-                studio_img_lbl.configure(image=studio_sprites[sp])
-            root.after(50 if studio_state["speaking"] else 145, _studio_tick)
+                    sp = base if base in studio_sprites else "idle"
+            studio_left.configure(highlightbackground=(p.EVIL_GLOW if is_ev else (p.ORCHID if speaking else p.VIOLET)))
+            if studio_avatar is not None:
+                studio_avatar.update_frame(
+                    sp,
+                    speaking=speaking,
+                    rms=float(studio_state["lip_rms"]),
+                    mood=("blush" if patting else base),
+                    evil=is_ev,
+                    now=now,
+                )
+            root.after(45 if speaking else 95, _studio_tick)
 
-        root.after(145, _studio_tick)
+        root.after(95, _studio_tick)
 
         # Right pane: OBS Browser Sources + 1-Click Copy + Live Shoutout Puppet
-        studio_right = tk.Frame(studio_wrap, bg="#161b26")
+        studio_right = tk.Frame(studio_wrap, bg=p.BG_PANEL)
         studio_right.pack(side="left", fill="both", expand=True)
 
-        obs_ctrl = tk.Frame(studio_right, bg="#1f2736", padx=14, pady=12)
+        obs_ctrl = tk.Frame(
+            studio_right, bg="#201836", padx=14, pady=12,
+            highlightthickness=1, highlightbackground=p.BORDER,
+        )
         obs_ctrl.pack(fill="x", pady=(0, 10))
         tk.Label(
             obs_ctrl, text="1. OBS STUDIO BROWSER SOURCES (1-CLICK COPY — ZERO MANUAL TYPING)",
-            bg="#1f2736", fg="#7fd7ad", font=("Segoe UI", 9, "bold"), anchor="w",
+            bg="#201836", fg="#6ee7b7", font=("Segoe UI", 9, "bold"), anchor="w",
         ).pack(fill="x", pady=(0, 6))
 
-        srv_row = tk.Frame(obs_ctrl, bg="#1f2736")
+        srv_row = tk.Frame(obs_ctrl, bg="#201836")
         srv_row.pack(fill="x", pady=(0, 8))
 
         def start_studio_obs() -> None:
@@ -794,17 +860,17 @@ class RookiControlCenter:
         ).pack(side="left", padx=(0, 4))
         tk.Button(
             srv_row, text="■ Stop", command=stop_studio_obs,
-            bg="#5c2832", fg="#fff", relief="flat", padx=8, pady=5, font=("Segoe UI", 8, "bold"),
+            bg="#251c3d", fg="#fff", relief="flat", padx=8, pady=5, font=("Segoe UI", 8, "bold"),
         ).pack(side="left", padx=(0, 6))
         tk.Button(
             srv_row, text="📋 Copy All 4", command=copy_all_obs_urls,
-            bg="#2563eb", fg="#fff", relief="flat", padx=8, pady=5, font=("Segoe UI", 8, "bold"),
+            bg="#1d4ed8", fg="#fff", relief="flat", padx=8, pady=5, font=("Segoe UI", 8, "bold"),
         ).pack(side="left", padx=(0, 6))
         tk.Button(
             srv_row, text="🎬 Mark Clip", command=mark_studio_clip,
             bg="#7c3aed", fg="#fff", relief="flat", padx=8, pady=5, font=("Segoe UI", 8, "bold"),
         ).pack(side="left", padx=(0, 10))
-        tk.Label(srv_row, text="OBS Theme:", bg="#1f2736", fg="#cbd5e1", font=("Segoe UI", 9)).pack(side="left")
+        tk.Label(srv_row, text="OBS Theme:", bg="#201836", fg="#c4b5dc", font=("Segoe UI", 9)).pack(side="left")
         obs_theme_combo = ttk.Combobox(
             srv_row, textvariable=obs_theme_var, state="readonly", width=10,
             values=("neon", "cozy", "minimal"),
@@ -826,12 +892,12 @@ class RookiControlCenter:
 
         tk.Checkbutton(
             srv_row, text="Low FX", variable=low_fx_var, command=_apply_avatar_perf_flags,
-            bg="#1f2736", fg="#cbd5e1", selectcolor="#141923", activebackground="#1f2736",
+            bg="#201836", fg="#c4b5dc", selectcolor="#130e21", activebackground="#201836",
             activeforeground="#fff", font=("Segoe UI", 8),
         ).pack(side="left", padx=(0, 6))
         tk.Checkbutton(
             srv_row, text="Reduced Motion", variable=reduced_motion_var, command=_apply_avatar_perf_flags,
-            bg="#1f2736", fg="#cbd5e1", selectcolor="#141923", activebackground="#1f2736",
+            bg="#201836", fg="#c4b5dc", selectcolor="#130e21", activebackground="#201836",
             activeforeground="#fff", font=("Segoe UI", 8),
         ).pack(side="left")
 
@@ -859,7 +925,7 @@ class RookiControlCenter:
             a_qs = ("?" + "&".join(q_avatar)) if q_avatar else ""
             o_qs = ("?" + "&".join(q_overlay)) if q_overlay else ""
             c_qs = "" if th == "neon" else f"?theme={th}"
-            bqs = "" if bth == "lichess_wood" else f"?theme={bth}"
+            bqs = "" if bth == "rooki_plum" else f"?theme={bth}"
             url_vars["avatar"].set(f"http://127.0.0.1:{p}/avatar{a_qs}")
             url_vars["overlay"].set(f"http://127.0.0.1:{p}/overlay{o_qs}")
             url_vars["board"].set(f"http://127.0.0.1:{p}/board{bqs}")
@@ -881,7 +947,7 @@ class RookiControlCenter:
             th = obs_theme_var.get()
             bth = board_theme_var.get()
             qs = "" if th == "neon" else f"?theme={th}"
-            bqs = "" if bth == "lichess_wood" else f"?theme={bth}"
+            bqs = "" if bth == "rooki_plum" else f"?theme={bth}"
             ep_map = {
                 "avatar": "/avatar",
                 "overlay": f"/overlay{qs}",
@@ -896,43 +962,46 @@ class RookiControlCenter:
             ("board", "Live Chessboard + Eval Bar", "560 × 560"),
             ("captions", "Subtitles Bar", "900 × 90"),
         ):
-            row_f = tk.Frame(obs_ctrl, bg="#151b26", padx=8, pady=4)
+            row_f = tk.Frame(obs_ctrl, bg="#261d40", padx=8, pady=4)
             row_f.pack(fill="x", pady=2)
             tk.Label(
-                row_f, text=f"{label}  ({rec_size})", bg="#151b26", fg="#e2e8f0",
+                row_f, text=f"{label}  ({rec_size})", bg="#261d40", fg="#f5f3ff",
                 font=("Segoe UI", 8, "bold"), anchor="w",
             ).pack(fill="x")
-            sub = tk.Frame(row_f, bg="#151b26")
+            sub = tk.Frame(row_f, bg="#261d40")
             sub.pack(fill="x", pady=(2, 0))
             tk.Entry(
                 sub, textvariable=url_vars[key], state="readonly",
-                readonlybackground="#0e121a", fg="#93c5fd", font=("Consolas", 8), relief="flat",
+                readonlybackground="#130e21", fg="#c084fc", font=("Consolas", 8), relief="flat",
             ).pack(side="left", fill="x", expand=True, padx=(0, 6))
             tk.Button(
                 sub, text="📋 Copy", command=lambda k=key, l=label: copy_obs_url(k, l),
-                bg="#2563eb", fg="#fff", relief="flat", padx=8, pady=2, font=("Segoe UI", 8, "bold"),
+                bg="#1d4ed8", fg="#fff", relief="flat", padx=8, pady=2, font=("Segoe UI", 8, "bold"),
             ).pack(side="left", padx=(0, 4))
             tk.Button(
                 sub, text="🌐 Open", command=lambda k=key: open_obs_key(k),
-                bg="#4c2d73", fg="#fff", relief="flat", padx=8, pady=2, font=("Segoe UI", 8, "bold"),
+                bg="#7c3aed", fg="#fff", relief="flat", padx=8, pady=2, font=("Segoe UI", 8, "bold"),
             ).pack(side="left")
 
         # Live Stream Puppet / Shoutout Box
-        puppet_card = tk.Frame(studio_right, bg="#1f2736", padx=14, pady=12)
+        puppet_card = tk.Frame(
+            studio_right, bg="#201836", padx=14, pady=12,
+            highlightthickness=1, highlightbackground=p.BORDER,
+        )
         puppet_card.pack(fill="both", expand=True)
         tk.Label(
             puppet_card, text="2. LIVE VTUBER SHOUTOUT & VOICE TEST (SPEAKS + LIP-SYNCS ON OBS)",
-            bg="#1f2736", fg="#c4b5fd", font=("Segoe UI", 9, "bold"), anchor="w",
+            bg="#201836", fg="#c084fc", font=("Segoe UI", 9, "bold"), anchor="w",
         ).pack(fill="x")
         tk.Label(
             puppet_card,
             text="Type an intro, raid shoutout, or test line below — Rooki speaks with expressive human emotion, breath pacing, and live 2.5D animations in OBS!",
-            bg="#1f2736", fg="#cbd5e1", font=("Segoe UI", 8), anchor="w", justify="left", wraplength=540,
+            bg="#201836", fg="#c4b5dc", font=("Segoe UI", 8), anchor="w", justify="left", wraplength=540,
         ).pack(fill="x", pady=(3, 8))
 
         shout_var = tk.StringVar(value="Hey chat! Ready to crush some chess tactics together? Let's make this game unforgettable!")
         shout_entry = tk.Entry(
-            puppet_card, textvariable=shout_var, bg="#111622", fg="#fff",
+            puppet_card, textvariable=shout_var, bg="#130e21", fg="#fff",
             insertbackground="#fff", relief="flat", font=("Segoe UI", 10),
         )
         shout_entry.pack(fill="x", ipady=6, pady=(0, 8))
@@ -953,6 +1022,7 @@ class RookiControlCenter:
                     studio_state["speaking"] = active
                     if not active:
                         studio_state["lip_mouth"] = "closed"
+                        studio_state["lip_rms"] = 0.0
                     if self._preview_overlay_state is not None:
                         self._preview_overlay_state.update(
                             avatar_state=("speaking" if active else "idle"),
@@ -961,39 +1031,51 @@ class RookiControlCenter:
 
                 def _on_lip(lip) -> None:
                     studio_state["lip_mouth"] = lip.mouth
+                    studio_state["lip_rms"] = float(lip.rms)
                     if self._preview_overlay_state is not None:
                         self._preview_overlay_state.update(lip_rms=lip.rms, lip_mouth=lip.mouth)
 
-                sp_out = SpeechOutput(
-                    rate=self.settings.tts_rate,
-                    volume=self.settings.tts_volume,
-                    voice=self.settings.tts_voice or None,
-                    pitch_semitones=self.settings.tts_pitch_semitones,
-                    on_speaking_changed=_on_spk,
-                    on_lipsync_changed=_on_lip,
-                )
+                # Reuse a single Studio SpeechOutput so rapid clicks interrupt cleanly instead of overlapping!
+                if self._studio_speech is None:
+                    self._studio_speech = SpeechOutput(
+                        rate=self.settings.tts_rate,
+                        volume=self.settings.tts_volume,
+                        voice=self.settings.tts_voice or None,
+                        pitch_semitones=self.settings.tts_pitch_semitones,
+                        on_speaking_changed=_on_spk,
+                        on_lipsync_changed=_on_lip,
+                    )
+                else:
+                    self._studio_speech.interrupt()
                 prof = self._profile_manager.active_profile
-                sp_out.set_voice_profile(
+                self._studio_speech.set_voice_profile(
                     rate_delta_pct=prof.voice_rate_delta_pct,
                     pitch_delta_hz=prof.voice_pitch_delta_hz,
                     pitch_delta_st=prof.voice_pitch_delta_st,
                 )
-                studio_expr_var.set(f"Voice: {sp_out.voice_name}")
-                sp_out.speak(line, use_mood)
-                threading.Timer(12.0, sp_out.close).start()
-                status_bar_var.set(f"Rooki speaking ({use_mood}) via {sp_out.voice_name}!")
+                studio_expr_var.set(f"Voice: {self._studio_speech.voice_name}")
+                self._studio_speech.speak(line, use_mood)
+                status_bar_var.set(f"Rooki speaking ({use_mood}) via {self._studio_speech.voice_name}!")
             except Exception as exc:
                 messagebox.showerror("Voice Speak Failed", str(exc))
+
+        def stop_studio_speech() -> None:
+            if self._studio_speech is not None:
+                self._studio_speech.interrupt()
+            studio_state["speaking"] = False
+            studio_state["lip_mouth"] = "closed"
+            studio_state["lip_rms"] = 0.0
+            status_bar_var.set("Stopped Studio speech playback.")
 
         def _preview_voice_emotion(expr_key: str, mood_name: str, sample_line: str) -> None:
             set_studio_expr(expr_key)
             shout_var.set(sample_line)
             speak_live_shoutout(forced_mood=mood_name, forced_line=sample_line)
 
-        emo_voice_row = tk.Frame(puppet_card, bg="#1f2736")
+        emo_voice_row = tk.Frame(puppet_card, bg="#201836")
         emo_voice_row.pack(fill="x", pady=(0, 8))
         tk.Label(
-            emo_voice_row, text="🎭 Voice Emotions:", bg="#1f2736", fg="#94a3b8", font=("Segoe UI", 8, "bold")
+            emo_voice_row, text="🎭 Voice Emotions:", bg="#201836", fg="#9281b5", font=("Segoe UI", 8, "bold")
         ).pack(side="left", padx=(0, 6))
         for lbl, ek, md, txt in (
             ("✨ Excited", "excited", "excited", "OH! Wait— did you just see that fork?! Checkmate is right there!"),
@@ -1006,25 +1088,29 @@ class RookiControlCenter:
             tk.Button(
                 emo_voice_row, text=lbl,
                 command=lambda e=ek, m=md, t=txt: _preview_voice_emotion(e, m, t),
-                bg="#2d3748", fg="#f1f5f9", relief="flat", padx=6, pady=3, font=("Segoe UI", 8),
+                bg="#312550", fg="#f5f3ff", relief="flat", padx=6, pady=3, font=("Segoe UI", 8),
             ).pack(side="left", padx=2)
 
         shout_entry.bind("<Return>", speak_live_shoutout)
-        p_btns = tk.Frame(puppet_card, bg="#1f2736")
+        p_btns = tk.Frame(puppet_card, bg="#201836")
         p_btns.pack(fill="x")
         tk.Button(
             p_btns, text="🎙  Speak Live + Lip-Sync", command=speak_live_shoutout,
-            bg="#15803d", fg="#fff", relief="flat", padx=14, pady=7, font=("Segoe UI", 9, "bold"),
-        ).pack(side="left", padx=(0, 8))
+            bg=p.EMERALD, fg="#fff", relief="flat", padx=12, pady=7, font=("Segoe UI", 9, "bold"),
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            p_btns, text="🔇 Stop", command=stop_studio_speech,
+            bg=p.DANGER, fg="#fff", relief="flat", padx=9, pady=7, font=("Segoe UI", 8, "bold"),
+        ).pack(side="left", padx=(0, 6))
         tk.Button(
             p_btns, text="🎉 Raid Shoutout",
             command=lambda: (shout_var.set("WHOA! Welcome raiders! Grab a seat, we're playing chaotic chess!"), speak_live_shoutout()),
-            bg="#6d28d9", fg="#fff", relief="flat", padx=10, pady=7, font=("Segoe UI", 8, "bold"),
+            bg="#7c3aed", fg="#fff", relief="flat", padx=10, pady=7, font=("Segoe UI", 8, "bold"),
         ).pack(side="left", padx=(0, 6))
         tk.Button(
             p_btns, text="👋 Intro",
             command=lambda: (set_studio_expr("excited"), shout_var.set("Welcome back chat! Rooki is locked in with shiny rook crown vibes!"), speak_live_shoutout()),
-            bg="#31425e", fg="#fff", relief="flat", padx=9, pady=7, font=("Segoe UI", 8, "bold"),
+            bg="#312550", fg="#fff", relief="flat", padx=9, pady=7, font=("Segoe UI", 8, "bold"),
         ).pack(side="left", padx=(0, 6))
 
         # Built-in Offline VTuber Streamer Soundboard
@@ -1042,9 +1128,9 @@ class RookiControlCenter:
             bg="#be185d", fg="#fff", relief="flat", padx=9, pady=7, font=("Segoe UI", 8, "bold"),
         ).pack(side="left")
 
-        sb_bar = tk.Frame(puppet_card, bg="#1f2736")
+        sb_bar = tk.Frame(puppet_card, bg="#201836")
         sb_bar.pack(fill="x", pady=(10, 0))
-        tk.Label(sb_bar, text="🎛 Soundboard:", bg="#1f2736", fg="#fde68a", font=("Segoe UI", 8, "bold")).pack(side="left", padx=(0, 6))
+        tk.Label(sb_bar, text="🎛 Soundboard:", bg="#201836", fg="#fde68a", font=("Segoe UI", 8, "bold")).pack(side="left", padx=(0, 6))
 
         def fire_sfx(kind: str, expr_key: str) -> None:
             studio_sfx.play(kind)
@@ -1052,11 +1138,11 @@ class RookiControlCenter:
             status_bar_var.set(f"Triggered soundboard SFX: {kind}")
 
         for lbl, skind, ekey, bgc in (
-            ("✨ Sparkle", "sparkle", "excited", "#4c1d95"),
-            ("🎉 Hype", "hype", "excited", "#6d28d9"),
-            ("🎺 Blunder", "blunder_trombone", "cry", "#991b1b"),
-            ("🥁 Drumroll", "drumroll", "smug", "#1e3a8a"),
-            ("💢 Rage", "illegal", "angry", "#7f1d1d"),
+            ("✨ Sparkle", "sparkle", "excited", "#7c3aed"),
+            ("🎉 Hype", "hype", "excited", "#7c3aed"),
+            ("🎺 Blunder", "blunder_trombone", "cry", "#9f1239"),
+            ("🥁 Drumroll", "drumroll", "smug", "#1d4ed8"),
+            ("💢 Rage", "illegal", "angry", "#9f1239"),
             ("⭐ Level Up", "level_up", "excited", "#b45309"),
         ):
             tk.Button(
@@ -1065,14 +1151,17 @@ class RookiControlCenter:
             ).pack(side="left", padx=2)
 
         # Screen Vision Launcher Card
-        vision_card = tk.Frame(tab_play, bg="#1f2736", padx=14, pady=12)
+        vision_card = tk.Frame(
+            tab_play, bg="#201836", padx=14, pady=12,
+            highlightthickness=1, highlightbackground=p.BORDER,
+        )
         vision_card.pack(fill="both", expand=True)
         tk.Label(
             vision_card, text="SCREEN VISION COMPANION (PERMITTED PRACTICE / ANALYSIS BOARDS)",
-            bg="#1f2736", fg="#93c5fd", font=("Segoe UI", 9, "bold"), anchor="w",
+            bg="#201836", fg="#c084fc", font=("Segoe UI", 9, "bold"), anchor="w",
         ).pack(fill="x", pady=(0, 8))
 
-        grid = tk.Frame(vision_card, bg="#1f2736")
+        grid = tk.Frame(vision_card, bg="#201836")
         grid.pack(fill="x")
 
         win_var = tk.StringVar(value=self.settings.window_title)
@@ -1089,7 +1178,7 @@ class RookiControlCenter:
         overlay_var = tk.BooleanVar(value=self.settings.obs_overlay_enabled)
         hide_prev_var = tk.BooleanVar(value=self.settings.hide_preview)
 
-        tk.Label(grid, text="Target Window:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=0, column=0, sticky="w", pady=4)
+        tk.Label(grid, text="Target Window:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=0, column=0, sticky="w", pady=4)
         win_combo = ttk.Combobox(grid, textvariable=win_var, width=42)
         win_combo.grid(row=0, column=1, columnspan=2, sticky="ew", padx=6, pady=4)
 
@@ -1113,33 +1202,33 @@ class RookiControlCenter:
             status_bar_var.set(f"Found {len(titles)} visible application window(s).")
 
         tk.Button(
-            grid, text="Refresh", command=refresh_windows, bg="#303c52", fg="#fff",
+            grid, text="Refresh", command=refresh_windows, bg="#312550", fg="#fff",
             relief="flat", padx=10, pady=3,
         ).grid(row=0, column=3, sticky="ew", pady=4)
 
-        tk.Label(grid, text="Operating Mode:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=1, column=0, sticky="w", pady=4)
+        tk.Label(grid, text="Operating Mode:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=1, column=0, sticky="w", pady=4)
         ttk.Combobox(
             grid, textvariable=mode_var, state="readonly",
             values=("observe", "analysis", "assisted_play", "practice_automation", "stream"),
         ).grid(row=1, column=1, sticky="ew", padx=6, pady=4)
 
-        tk.Label(grid, text="Playing Style:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=1, column=2, sticky="w", padx=(10, 0), pady=4)
+        tk.Label(grid, text="Playing Style:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=1, column=2, sticky="w", padx=(10, 0), pady=4)
         ttk.Combobox(
             grid, textvariable=style_var, state="readonly",
             values=tuple(s.value for s in PlayingStyle),
         ).grid(row=1, column=3, sticky="ew", padx=(6, 0), pady=4)
 
-        tk.Label(grid, text="Orientation:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=2, column=0, sticky="w", pady=4)
+        tk.Label(grid, text="Orientation:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=2, column=0, sticky="w", pady=4)
         ttk.Combobox(
             grid, textvariable=orient_var, state="readonly", values=("white-bottom", "black-bottom"),
         ).grid(row=2, column=1, sticky="ew", padx=6, pady=4)
 
-        tk.Label(grid, text="Rooki Plays As:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=2, column=2, sticky="w", padx=(10, 0), pady=4)
+        tk.Label(grid, text="Rooki Plays As:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=2, column=2, sticky="w", padx=(10, 0), pady=4)
         ttk.Combobox(
             grid, textvariable=seat_var, state="readonly", values=("top", "bottom", "white", "black"),
         ).grid(row=2, column=3, sticky="ew", padx=(6, 0), pady=4)
 
-        tk.Label(grid, text="Calibration File:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=3, column=0, sticky="w", pady=4)
+        tk.Label(grid, text="Calibration File:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=3, column=0, sticky="w", pady=4)
         ttk.Combobox(
             grid, textvariable=profile_var,
             values=[str(p) for p in discover_sample_profiles()],
@@ -1154,13 +1243,13 @@ class RookiControlCenter:
                 profile_var.set(chosen)
 
         tk.Button(
-            grid, text="Browse", command=browse_profile, bg="#303c52", fg="#fff",
+            grid, text="Browse", command=browse_profile, bg="#312550", fg="#fff",
             relief="flat", padx=10, pady=3,
         ).grid(row=3, column=3, sticky="ew", pady=4)
         grid.columnconfigure(1, weight=1)
         grid.columnconfigure(3, weight=1)
 
-        opts = tk.Frame(vision_card, bg="#1f2736")
+        opts = tk.Frame(vision_card, bg="#201836")
         opts.pack(fill="x", pady=(6, 8))
         for idx, (text, var) in enumerate((
             ("Bootstrap Move-1 Board", bootstrap_var),
@@ -1170,8 +1259,8 @@ class RookiControlCenter:
             ("Compact HUD (Hide Large Preview)", hide_prev_var),
         )):
             tk.Checkbutton(
-                opts, text=text, variable=var, bg="#1f2736", fg="#e2e8f0",
-                selectcolor="#263144", activebackground="#1f2736", activeforeground="#ffffff",
+                opts, text=text, variable=var, bg="#201836", fg="#f5f3ff",
+                selectcolor="#251c3d", activebackground="#201836", activeforeground="#ffffff",
                 font=("Segoe UI", 9),
             ).grid(row=idx // 3, column=idx % 3, sticky="w", padx=(0, 12), pady=1)
 
@@ -1305,25 +1394,25 @@ class RookiControlCenter:
                 self._spawn_module("rooki.calibrate", "--image", img, on_failure=_report_spawn_failure)
                 status_bar_var.set("Opened Rooki Calibrator (auto-detecting 8x8 board)!")
 
-        v_btns = tk.Frame(vision_card, bg="#1f2736")
+        v_btns = tk.Frame(vision_card, bg="#201836")
         v_btns.pack(fill="x", pady=(4, 0))
         tk.Button(
             v_btns, text="👁  Launch Vision Companion", command=launch_vision,
-            bg="#2563eb", fg="#ffffff", activebackground="#3b82f6", relief="flat",
+            bg="#1d4ed8", fg="#ffffff", activebackground="#2563eb", relief="flat",
             font=("Segoe UI", 10, "bold"), padx=14, pady=9,
         ).pack(side="left", padx=(0, 6))
         tk.Button(
             v_btns, text="📸  Auto-Calibrate Move-1 Pic", command=auto_calibrate_from_image,
-            bg="#177a4d", fg="#ffffff", activebackground="#209660", relief="flat",
+            bg="#15803d", fg="#ffffff", activebackground="#16a34a", relief="flat",
             font=("Segoe UI", 9, "bold"), padx=10, pady=9,
         ).pack(side="left", padx=(0, 6))
         tk.Button(
             v_btns, text="🎨  Manual Calibrator", command=launch_calibrator,
-            bg="#303c52", fg="#ffffff", relief="flat", font=("Segoe UI", 9, "bold"), padx=10, pady=9,
+            bg="#312550", fg="#ffffff", relief="flat", font=("Segoe UI", 9, "bold"), padx=10, pady=9,
         ).pack(side="left", padx=(0, 6))
         tk.Button(
             v_btns, text="📄  Vision Log", command=view_vision_log,
-            bg="#263144", fg="#cbd5e1", relief="flat", font=("Segoe UI", 9), padx=10, pady=9,
+            bg="#251c3d", fg="#c4b5dc", relief="flat", font=("Segoe UI", 9), padx=10, pady=9,
         ).pack(side="left")
 
         # ── TAB 2: STREAM CHAT & PLATFORMS ────────────────────────────────────
@@ -1358,7 +1447,10 @@ class RookiControlCenter:
         )
         llm_key_var = tk.StringVar(value=os.environ.get("ROOKI_LLM_API_KEY", ""))
 
-        plat_card = tk.Frame(tab_chat, bg="#1f2736", padx=12, pady=10)
+        plat_card = tk.Frame(
+            tab_chat, bg="#201836", padx=12, pady=10,
+            highlightthickness=1, highlightbackground=p.BORDER,
+        )
         plat_card.pack(fill="x", pady=(0, 8))
 
         hint_var = tk.StringVar()
@@ -1379,38 +1471,38 @@ class RookiControlCenter:
 
         tk.Label(
             plat_card, text="CONNECT TO LIVE COMMENT SECTIONS (TWITCH • YOUTUBE LIVE • KICK)",
-            bg="#1f2736", fg="#7fd7ad", font=("Segoe UI", 9, "bold"), anchor="w",
+            bg="#201836", fg="#6ee7b7", font=("Segoe UI", 9, "bold"), anchor="w",
         ).pack(fill="x")
         tk.Label(
-            plat_card, textvariable=hint_var, bg="#1f2736", fg="#cbd5e1",
+            plat_card, textvariable=hint_var, bg="#201836", fg="#c4b5dc",
             font=("Segoe UI", 8), anchor="w", justify="left", wraplength=790,
         ).pack(fill="x", pady=(3, 8))
 
-        pg = tk.Frame(plat_card, bg="#1f2736")
+        pg = tk.Frame(plat_card, bg="#201836")
         pg.pack(fill="x")
 
-        tk.Label(pg, text="Platform:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="w", pady=3)
+        tk.Label(pg, text="Platform:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="w", pady=3)
         plat_combo = ttk.Combobox(pg, textvariable=chat_plat_var, state="readonly", values=("twitch", "youtube", "kick"), width=14)
         plat_combo.grid(row=0, column=1, sticky="ew", padx=6, pady=3)
 
-        chan_lbl = tk.Label(pg, text="Channel / Live URL:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9, "bold"))
+        chan_lbl = tk.Label(pg, text="Channel / Live URL:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9, "bold"))
         chan_lbl.grid(row=0, column=2, sticky="w", padx=(8, 0), pady=3)
-        tk.Entry(pg, textvariable=chat_channel_var, bg="#141923", fg="#fff", insertbackground="#fff", relief="flat").grid(row=0, column=3, columnspan=2, sticky="ew", padx=6, pady=3)
+        tk.Entry(pg, textvariable=chat_channel_var, bg="#130e21", fg="#fff", insertbackground="#fff", relief="flat").grid(row=0, column=3, columnspan=2, sticky="ew", padx=6, pady=3)
 
-        tk.Label(pg, text="When to Answer:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(pg, text="When to Answer:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=1, column=0, sticky="w", pady=3)
         ttk.Combobox(
             pg, textvariable=chat_mode_var, state="readonly",
             values=("mentions_and_questions", "active_streamer", "commands_only"),
         ).grid(row=1, column=1, sticky="ew", padx=6, pady=3)
 
-        cred1_lbl = tk.Label(pg, text="Client ID / API Key:", bg="#1f2736", fg="#b8c4d8", font=("Segoe UI", 8))
+        cred1_lbl = tk.Label(pg, text="Client ID / API Key:", bg="#201836", fg="#c4b5dc", font=("Segoe UI", 8))
         cred1_lbl.grid(row=1, column=2, sticky="w", padx=(8, 0), pady=3)
-        cred1_entry = tk.Entry(pg, show="•", bg="#141923", fg="#fff", insertbackground="#fff", relief="flat")
+        cred1_entry = tk.Entry(pg, show="•", bg="#130e21", fg="#fff", insertbackground="#fff", relief="flat")
         cred1_entry.grid(row=1, column=3, sticky="ew", padx=6, pady=3)
 
-        cred2_lbl = tk.Label(pg, text="Optional Reply Token:", bg="#1f2736", fg="#b8c4d8", font=("Segoe UI", 8))
+        cred2_lbl = tk.Label(pg, text="Optional Reply Token:", bg="#201836", fg="#c4b5dc", font=("Segoe UI", 8))
         cred2_lbl.grid(row=2, column=2, sticky="w", padx=(8, 0), pady=3)
-        cred2_entry = tk.Entry(pg, show="•", bg="#141923", fg="#fff", insertbackground="#fff", relief="flat")
+        cred2_entry = tk.Entry(pg, show="•", bg="#130e21", fg="#fff", insertbackground="#fff", relief="flat")
         cred2_entry.grid(row=2, column=3, sticky="ew", padx=6, pady=3)
 
         def show_platform_guide() -> None:
@@ -1446,7 +1538,7 @@ class RookiControlCenter:
 
         tk.Button(
             pg, text="? Setup Guide", command=show_platform_guide,
-            bg="#303c52", fg="#fff", relief="flat", padx=8, pady=3,
+            bg="#312550", fg="#fff", relief="flat", padx=8, pady=3,
         ).grid(row=1, column=4, rowspan=2, sticky="nsew", padx=(2, 0), pady=3)
 
         # Bind cred entries dynamically to whichever platform is selected
@@ -1478,7 +1570,7 @@ class RookiControlCenter:
         pg.columnconfigure(1, weight=1)
         pg.columnconfigure(3, weight=1)
 
-        chat_toggles = tk.Frame(plat_card, bg="#1f2736")
+        chat_toggles = tk.Frame(plat_card, bg="#201836")
         chat_toggles.pack(fill="x", pady=(6, 4))
         for lbl, var in (
             ("Auto-connect in Practice / Vision", chat_auto_var),
@@ -1487,34 +1579,37 @@ class RookiControlCenter:
             ("Enable optional Ollama / LLM chat brain", llm_enabled_var),
         ):
             tk.Checkbutton(
-                chat_toggles, text=lbl, variable=var, bg="#1f2736", fg="#e2e8f0",
-                selectcolor="#263144", activebackground="#1f2736", activeforeground="#fff",
+                chat_toggles, text=lbl, variable=var, bg="#201836", fg="#f5f3ff",
+                selectcolor="#251c3d", activebackground="#201836", activeforeground="#fff",
                 font=("Segoe UI", 8),
             ).pack(side="left", padx=(0, 8))
 
         # Compact optional LLM bar
-        llm_row = tk.Frame(plat_card, bg="#1f2736")
+        llm_row = tk.Frame(plat_card, bg="#201836")
         llm_row.pack(fill="x", pady=(2, 6))
-        tk.Label(llm_row, text="LLM URL:", bg="#1f2736", fg="#94a3b8", font=("Segoe UI", 8)).pack(side="left")
-        tk.Entry(llm_row, textvariable=llm_url_var, width=26, bg="#141923", fg="#fff", relief="flat").pack(side="left", padx=(4, 8))
-        tk.Label(llm_row, text="Model:", bg="#1f2736", fg="#94a3b8", font=("Segoe UI", 8)).pack(side="left")
-        tk.Entry(llm_row, textvariable=llm_model_var, width=14, bg="#141923", fg="#fff", relief="flat").pack(side="left", padx=(4, 8))
-        tk.Label(llm_row, text="API Key (opt):", bg="#1f2736", fg="#94a3b8", font=("Segoe UI", 8)).pack(side="left")
-        tk.Entry(llm_row, textvariable=llm_key_var, show="•", width=16, bg="#141923", fg="#fff", relief="flat").pack(side="left", padx=4)
+        tk.Label(llm_row, text="LLM URL:", bg="#201836", fg="#9281b5", font=("Segoe UI", 8)).pack(side="left")
+        tk.Entry(llm_row, textvariable=llm_url_var, width=26, bg="#130e21", fg="#fff", relief="flat").pack(side="left", padx=(4, 8))
+        tk.Label(llm_row, text="Model:", bg="#201836", fg="#9281b5", font=("Segoe UI", 8)).pack(side="left")
+        tk.Entry(llm_row, textvariable=llm_model_var, width=14, bg="#130e21", fg="#fff", relief="flat").pack(side="left", padx=(4, 8))
+        tk.Label(llm_row, text="API Key (opt):", bg="#201836", fg="#9281b5", font=("Segoe UI", 8)).pack(side="left")
+        tk.Entry(llm_row, textvariable=llm_key_var, show="•", width=16, bg="#130e21", fg="#fff", relief="flat").pack(side="left", padx=4)
 
         # Live Chat Feed & Simulator Card
-        feed_card = tk.Frame(tab_chat, bg="#1f2736", padx=12, pady=10)
+        feed_card = tk.Frame(
+            tab_chat, bg="#201836", padx=12, pady=10,
+            highlightthickness=1, highlightbackground=p.BORDER,
+        )
         feed_card.pack(fill="both", expand=True)
 
-        feed_top = tk.Frame(feed_card, bg="#1f2736")
+        feed_top = tk.Frame(feed_card, bg="#201836")
         feed_top.pack(fill="x", pady=(0, 6))
         tk.Label(
-            feed_top, textvariable=chat_status_var, bg="#1f2736", fg="#93c5fd",
+            feed_top, textvariable=chat_status_var, bg="#201836", fg="#c084fc",
             font=("Segoe UI", 9, "bold"), anchor="w",
         ).pack(side="left")
 
         chat_log = tk.Text(
-            feed_card, height=11, bg="#0e121a", fg="#e2e8f0",
+            feed_card, height=11, bg="#130e21", fg="#f5f3ff",
             font=("Consolas", 9), relief="flat", padx=8, pady=6, state="disabled",
         )
         chat_log.pack(fill="both", expand=True, pady=(0, 8))
@@ -1650,31 +1745,31 @@ class RookiControlCenter:
 
         tk.Button(
             feed_top, text="Disconnect", command=disconnect_live_chat,
-            bg="#5c2832", fg="#fff", relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
+            bg="#251c3d", fg="#fff", relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
         ).pack(side="right", padx=(4, 0))
         tk.Button(
             feed_top, text="🔌 Connect Live Chat", command=connect_live_chat,
-            bg="#177a4d", fg="#fff", relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
+            bg="#15803d", fg="#fff", relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
         ).pack(side="right", padx=4)
         tk.Button(
             feed_top, text="💾 Save Platform Config", command=save_platform_config,
-            bg="#2563eb", fg="#fff", relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
+            bg="#1d4ed8", fg="#fff", relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
         ).pack(side="right", padx=4)
 
         # Built-in Offline Comment Simulator row
-        sim_row = tk.Frame(feed_card, bg="#1f2736")
+        sim_row = tk.Frame(feed_card, bg="#201836")
         sim_row.pack(fill="x")
         sim_user_var = tk.StringVar(value="ChessFan99")
         sim_msg_var = tk.StringVar(value="Hey Rooki, how do you play chess?")
         sim_mod_var = tk.BooleanVar(value=False)
 
-        tk.Label(sim_row, text="Test Simulator:", bg="#1f2736", fg="#a78bfa", font=("Segoe UI", 8, "bold")).pack(side="left")
-        tk.Entry(sim_row, textvariable=sim_user_var, width=13, bg="#141923", fg="#fff", relief="flat").pack(side="left", padx=4)
-        sim_entry = tk.Entry(sim_row, textvariable=sim_msg_var, bg="#141923", fg="#fff", insertbackground="#fff", relief="flat")
+        tk.Label(sim_row, text="Test Simulator:", bg="#201836", fg="#c084fc", font=("Segoe UI", 8, "bold")).pack(side="left")
+        tk.Entry(sim_row, textvariable=sim_user_var, width=13, bg="#130e21", fg="#fff", relief="flat").pack(side="left", padx=4)
+        sim_entry = tk.Entry(sim_row, textvariable=sim_msg_var, bg="#130e21", fg="#fff", insertbackground="#fff", relief="flat")
         sim_entry.pack(side="left", fill="x", expand=True, padx=4)
         tk.Checkbutton(
-            sim_row, text="Mod", variable=sim_mod_var, bg="#1f2736", fg="#cbd5e1",
-            selectcolor="#263144", activebackground="#1f2736", font=("Segoe UI", 8),
+            sim_row, text="Mod", variable=sim_mod_var, bg="#201836", fg="#c4b5dc",
+            selectcolor="#251c3d", activebackground="#201836", font=("Segoe UI", 8),
         ).pack(side="left", padx=2)
 
         def send_sim_comment(_event=None) -> None:
@@ -1695,7 +1790,7 @@ class RookiControlCenter:
         sim_entry.bind("<Return>", send_sim_comment)
         tk.Button(
             sim_row, text="Send Test", command=send_sim_comment,
-            bg="#6d28d9", fg="#fff", relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
+            bg="#7c3aed", fg="#fff", relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
         ).pack(side="left", padx=(4, 0))
 
         # ── TAB 3: SETUP & DEVICES ────────────────────────────────────────────
@@ -1715,7 +1810,10 @@ class RookiControlCenter:
             )
         )
 
-        setup_grid = tk.Frame(tab_setup, bg="#1f2736", padx=14, pady=14)
+        setup_grid = tk.Frame(
+            tab_setup, bg="#201836", padx=14, pady=14,
+            highlightthickness=1, highlightbackground=p.BORDER,
+        )
         setup_grid.pack(fill="both", expand=True)
 
         def browse_sf() -> None:
@@ -1818,49 +1916,49 @@ class RookiControlCenter:
 
             threading.Thread(target=_do_install, name="rooki-install-edge-tts", daemon=True).start()
 
-        tk.Label(setup_grid, text="Stockfish Engine (.exe):", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="w", pady=6)
-        tk.Entry(setup_grid, textvariable=sf_var, bg="#141923", fg="#fff", insertbackground="#fff", relief="flat").grid(row=0, column=1, sticky="ew", padx=6, pady=6)
-        sf_btns = tk.Frame(setup_grid, bg="#1f2736")
+        tk.Label(setup_grid, text="Stockfish Engine (.exe):", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="w", pady=6)
+        tk.Entry(setup_grid, textvariable=sf_var, bg="#130e21", fg="#fff", insertbackground="#fff", relief="flat").grid(row=0, column=1, sticky="ew", padx=6, pady=6)
+        sf_btns = tk.Frame(setup_grid, bg="#201836")
         sf_btns.grid(row=0, column=2, sticky="e")
-        tk.Button(sf_btns, text="Auto", command=auto_sf, bg="#303c52", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
-        tk.Button(sf_btns, text="Browse", command=browse_sf, bg="#303c52", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
-        tk.Button(sf_btns, text="Test", command=test_sf, bg="#177a4d", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
+        tk.Button(sf_btns, text="Auto", command=auto_sf, bg="#312550", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
+        tk.Button(sf_btns, text="Browse", command=browse_sf, bg="#312550", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
+        tk.Button(sf_btns, text="Test", command=test_sf, bg="#15803d", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
 
-        tk.Label(setup_grid, text="Vosk Speech Model:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9, "bold")).grid(row=1, column=0, sticky="w", pady=6)
-        tk.Entry(setup_grid, textvariable=vosk_var, bg="#141923", fg="#fff", insertbackground="#fff", relief="flat").grid(row=1, column=1, sticky="ew", padx=6, pady=6)
-        vsk_btns = tk.Frame(setup_grid, bg="#1f2736")
+        tk.Label(setup_grid, text="Vosk Speech Model:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9, "bold")).grid(row=1, column=0, sticky="w", pady=6)
+        tk.Entry(setup_grid, textvariable=vosk_var, bg="#130e21", fg="#fff", insertbackground="#fff", relief="flat").grid(row=1, column=1, sticky="ew", padx=6, pady=6)
+        vsk_btns = tk.Frame(setup_grid, bg="#201836")
         vsk_btns.grid(row=1, column=2, sticky="e")
-        tk.Button(vsk_btns, text="Auto", command=auto_vosk, bg="#303c52", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
-        tk.Button(vsk_btns, text="Browse", command=browse_vosk, bg="#303c52", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
+        tk.Button(vsk_btns, text="Auto", command=auto_vosk, bg="#312550", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
+        tk.Button(vsk_btns, text="Browse", command=browse_vosk, bg="#312550", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
 
         mics = [f"{idx}: {name}" for idx, name in list_microphones()]
-        tk.Label(setup_grid, text="Microphone Device:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9, "bold")).grid(row=2, column=0, sticky="w", pady=6)
+        tk.Label(setup_grid, text="Microphone Device:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9, "bold")).grid(row=2, column=0, sticky="w", pady=6)
         ttk.Combobox(setup_grid, textvariable=mic_var, values=["(System Default)", *mics]).grid(row=2, column=1, columnspan=2, sticky="ew", padx=6, pady=6)
 
         voices = list_tts_voices()
-        tk.Label(setup_grid, text="Expressive Human Voice:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9, "bold")).grid(row=3, column=0, sticky="w", pady=6)
+        tk.Label(setup_grid, text="Expressive Human Voice:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9, "bold")).grid(row=3, column=0, sticky="w", pady=6)
         ttk.Combobox(setup_grid, textvariable=tts_voice_var, values=["(Auto Natural Woman)", *voices]).grid(row=3, column=1, sticky="ew", padx=6, pady=6)
-        v_btns_row = tk.Frame(setup_grid, bg="#1f2736")
+        v_btns_row = tk.Frame(setup_grid, bg="#201836")
         v_btns_row.grid(row=3, column=2, sticky="e")
-        tk.Button(v_btns_row, text="Test Voice", command=test_voice, bg="#177a4d", fg="#fff", relief="flat", padx=10).pack(side="left", padx=2)
-        tk.Button(v_btns_row, text="⬇ Neural Voice", command=install_neural_voice, bg="#6d28d9", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
+        tk.Button(v_btns_row, text="Test Voice", command=test_voice, bg="#15803d", fg="#fff", relief="flat", padx=10).pack(side="left", padx=2)
+        tk.Button(v_btns_row, text="⬇ Neural Voice", command=install_neural_voice, bg="#7c3aed", fg="#fff", relief="flat", padx=8).pack(side="left", padx=2)
 
         tk.Label(
-            setup_grid, textvariable=neural_status_var, bg="#1f2736", fg="#c4b5fd",
+            setup_grid, textvariable=neural_status_var, bg="#201836", fg="#c084fc",
             font=("Segoe UI", 8), anchor="w", justify="left",
         ).grid(row=4, column=1, columnspan=2, sticky="w", padx=6, pady=(0, 4))
 
-        tk.Label(setup_grid, text="Voice Pitch Offset (0=Natural):", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=5, column=0, sticky="w", pady=4)
-        tk.Scale(setup_grid, from_=-3.0, to=3.0, resolution=0.2, orient="horizontal", variable=tts_pitch_var, bg="#1f2736", fg="#fff", highlightthickness=0).grid(row=5, column=1, columnspan=2, sticky="ew", padx=6)
+        tk.Label(setup_grid, text="Voice Pitch Offset (0=Natural):", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=5, column=0, sticky="w", pady=4)
+        tk.Scale(setup_grid, from_=-3.0, to=3.0, resolution=0.2, orient="horizontal", variable=tts_pitch_var, bg="#201836", fg="#fff", highlightthickness=0).grid(row=5, column=1, columnspan=2, sticky="ew", padx=6)
 
-        tk.Label(setup_grid, text="Speech Rate (WPM):", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=6, column=0, sticky="w", pady=4)
-        tk.Scale(setup_grid, from_=130, to=240, orient="horizontal", variable=tts_rate_var, bg="#1f2736", fg="#fff", highlightthickness=0).grid(row=6, column=1, columnspan=2, sticky="ew", padx=6)
+        tk.Label(setup_grid, text="Speech Rate (WPM):", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=6, column=0, sticky="w", pady=4)
+        tk.Scale(setup_grid, from_=130, to=240, orient="horizontal", variable=tts_rate_var, bg="#201836", fg="#fff", highlightthickness=0).grid(row=6, column=1, columnspan=2, sticky="ew", padx=6)
 
-        tk.Label(setup_grid, text="Speech Volume:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=7, column=0, sticky="w", pady=4)
-        tk.Scale(setup_grid, from_=0.1, to=1.0, resolution=0.05, orient="horizontal", variable=tts_vol_var, bg="#1f2736", fg="#fff", highlightthickness=0).grid(row=7, column=1, columnspan=2, sticky="ew", padx=6)
+        tk.Label(setup_grid, text="Speech Volume:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=7, column=0, sticky="w", pady=4)
+        tk.Scale(setup_grid, from_=0.1, to=1.0, resolution=0.05, orient="horizontal", variable=tts_vol_var, bg="#201836", fg="#fff", highlightthickness=0).grid(row=7, column=1, columnspan=2, sticky="ew", padx=6)
 
-        tk.Label(setup_grid, text="OBS Overlay Port:", bg="#1f2736", fg="#dbe4f2", font=("Segoe UI", 9)).grid(row=8, column=0, sticky="w", pady=4)
-        tk.Entry(setup_grid, textvariable=port_var, width=10, bg="#141923", fg="#fff", relief="flat").grid(row=8, column=1, sticky="w", padx=6, pady=4)
+        tk.Label(setup_grid, text="OBS Overlay Port:", bg="#201836", fg="#f5f3ff", font=("Segoe UI", 9)).grid(row=8, column=0, sticky="w", pady=4)
+        tk.Entry(setup_grid, textvariable=port_var, width=10, bg="#130e21", fg="#fff", relief="flat").grid(row=8, column=1, sticky="w", padx=6, pady=4)
         setup_grid.columnconfigure(1, weight=1)
 
         def _sync_fields_to_settings() -> None:
@@ -1879,7 +1977,7 @@ class RookiControlCenter:
             self.settings.samples_paths = [profile_var.get().strip()] if profile_var.get().strip() else []
             has_c = bool(self.settings.samples_paths and Path(self.settings.samples_paths[0]).is_file())
             cal_pill_var.set("✓ Board Calibrated" if has_c else "○ Not Calibrated")
-            cal_pill.configure(bg=("#14532d" if has_c else "#334155"))
+            cal_pill.configure(bg=("#15803d" if has_c else "#312550"))
             self.settings.voice_enabled = voice_var.get()
             self.settings.voice_listen = mic_listen_var.get()
             self.settings.obs_overlay_enabled = overlay_var.get()
@@ -1930,12 +2028,12 @@ class RookiControlCenter:
 
         tk.Button(
             setup_grid, text="💾  Save All Settings", command=save_all_settings,
-            bg="#177a4d", fg="#ffffff", font=("Segoe UI", 10, "bold"), relief="flat", padx=18, pady=8,
+            bg="#15803d", fg="#ffffff", font=("Segoe UI", 10, "bold"), relief="flat", padx=18, pady=8,
         ).grid(row=9, column=0, columnspan=3, sticky="w", pady=(10, 0))
 
         # ── TAB 4: HEALTH & MEMORY ────────────────────────────────────────────
         health_text = tk.Text(
-            tab_health, height=16, bg="#10141c", fg="#dbe4f2",
+            tab_health, height=16, bg="#130e21", fg="#f5f3ff",
             font=("Consolas", 9), relief="flat", padx=10, pady=8,
         )
         health_text.pack(fill="both", expand=True, pady=(0, 10))
@@ -1990,13 +2088,14 @@ class RookiControlCenter:
             win = tk.Toplevel(root)
             win.title("Local Viewer Profiles (Privacy Inspector)")
             win.geometry("620x360")
-            win.configure(bg="#161b26")
+            win.configure(bg=p.BG_PANEL)
+            apply_rooki_window_icon(win, tk)
             tk.Label(
                 win,
                 text="Local SQLite Viewer Profiles — select any profile to delete it permanently.",
-                bg="#161b26", fg="#cbd5e1", font=("Segoe UI", 9),
+                bg="#161124", fg="#c4b5dc", font=("Segoe UI", 9),
             ).pack(fill="x", padx=12, pady=(10, 6))
-            lb = tk.Listbox(win, bg="#0e121a", fg="#e2e8f0", font=("Consolas", 9), relief="flat")
+            lb = tk.Listbox(win, bg="#130e21", fg="#f5f3ff", font=("Consolas", 9), relief="flat")
             lb.pack(fill="both", expand=True, padx=12, pady=4)
             rows_ref: list[dict] = []
 
@@ -2019,10 +2118,10 @@ class RookiControlCenter:
                     _reload()
                     refresh_health()
 
-            bar = tk.Frame(win, bg="#161b26")
+            bar = tk.Frame(win, bg="#161124")
             bar.pack(fill="x", padx=12, pady=8)
-            tk.Button(bar, text="🗑 Delete Selected Viewer", command=_delete_selected, bg="#8f2432", fg="#fff", relief="flat", padx=10, pady=5).pack(side="left")
-            tk.Button(bar, text="Close", command=win.destroy, bg="#303c52", fg="#fff", relief="flat", padx=10, pady=5).pack(side="right")
+            tk.Button(bar, text="🗑 Delete Selected Viewer", command=_delete_selected, bg="#9f1239", fg="#fff", relief="flat", padx=10, pady=5).pack(side="left")
+            tk.Button(bar, text="Close", command=win.destroy, bg="#312550", fg="#fff", relief="flat", padx=10, pady=5).pack(side="right")
             _reload()
 
         def toggle_quiet_mode() -> None:
@@ -2030,7 +2129,7 @@ class RookiControlCenter:
             self.settings.save()
             quiet_btn.configure(
                 text=("🔇 Quiet Mode: ON" if self.settings.stream_director_quiet_mode else "🔊 Quiet Mode: OFF"),
-                bg=("#b45309" if self.settings.stream_director_quiet_mode else "#303c52"),
+                bg=("#b45309" if self.settings.stream_director_quiet_mode else "#312550"),
             )
             refresh_health()
             status_bar_var.set(
@@ -2057,25 +2156,25 @@ class RookiControlCenter:
                 refresh_health()
                 status_bar_var.set("Cleared local memory database.")
 
-        h_btns = tk.Frame(tab_health, bg="#161b26")
+        h_btns = tk.Frame(tab_health, bg="#161124")
         h_btns.pack(fill="x")
-        tk.Button(h_btns, text="🔄 Refresh Checks", command=refresh_health, bg="#303c52", fg="#fff", relief="flat", padx=10, pady=7).pack(side="left", padx=(0, 6))
-        tk.Button(h_btns, text="🧪 Run Smoke Test", command=run_smoke_ui, bg="#2563eb", fg="#fff", relief="flat", padx=10, pady=7).pack(side="left", padx=(0, 6))
-        tk.Button(h_btns, text="👥 Viewer Profiles", command=inspect_viewers_ui, bg="#4c2d73", fg="#fff", relief="flat", padx=10, pady=7).pack(side="left", padx=(0, 6))
+        tk.Button(h_btns, text="🔄 Refresh Checks", command=refresh_health, bg="#312550", fg="#fff", relief="flat", padx=10, pady=7).pack(side="left", padx=(0, 6))
+        tk.Button(h_btns, text="🧪 Run Smoke Test", command=run_smoke_ui, bg="#1d4ed8", fg="#fff", relief="flat", padx=10, pady=7).pack(side="left", padx=(0, 6))
+        tk.Button(h_btns, text="👥 Viewer Profiles", command=inspect_viewers_ui, bg="#7c3aed", fg="#fff", relief="flat", padx=10, pady=7).pack(side="left", padx=(0, 6))
         quiet_btn = tk.Button(
             h_btns,
             text=("🔇 Quiet Mode: ON" if self.settings.stream_director_quiet_mode else "🔊 Quiet Mode: OFF"),
             command=toggle_quiet_mode,
-            bg=("#b45309" if self.settings.stream_director_quiet_mode else "#303c52"),
+            bg=("#b45309" if self.settings.stream_director_quiet_mode else "#312550"),
             fg="#fff", relief="flat", padx=10, pady=7,
         )
         quiet_btn.pack(side="left", padx=(0, 6))
-        tk.Button(h_btns, text="📤 Export JSON", command=export_memory, bg="#177a4d", fg="#fff", relief="flat", padx=10, pady=7).pack(side="left", padx=(0, 6))
-        tk.Button(h_btns, text="🗑 Clear Memory", command=clear_memory, bg="#8f2432", fg="#fff", relief="flat", padx=10, pady=7).pack(side="right")
+        tk.Button(h_btns, text="📤 Export JSON", command=export_memory, bg="#15803d", fg="#fff", relief="flat", padx=10, pady=7).pack(side="left", padx=(0, 6))
+        tk.Button(h_btns, text="🗑 Clear Memory", command=clear_memory, bg="#9f1239", fg="#fff", relief="flat", padx=10, pady=7).pack(side="right")
 
         # Footer status bar
         tk.Label(
-            root, textvariable=status_bar_var, bg="#0d1017", fg="#94a3b8",
+            root, textvariable=status_bar_var, bg="#0b0814", fg="#9281b5",
             font=("Segoe UI", 9), anchor="w", padx=14, pady=6,
         ).pack(fill="x", side="bottom")
 
@@ -2083,12 +2182,34 @@ class RookiControlCenter:
             self._stop_preview_overlay()
             if self._chat_manager is not None:
                 self._chat_manager.stop()
+            if self._studio_speech is not None:
+                self._studio_speech.close()
             if self._preview_speech is not None:
                 self._preview_speech.close()
             studio_sprites.clear()
             root.destroy()
 
+        def _attach_rooki_hovers(widget) -> None:
+            hover_map = {
+                p.VIOLET: p.VIOLET_HOVER,
+                p.EMERALD: p.EMERALD_HOVER,
+                p.GOLD_BTN: p.GOLD_HOVER,
+                p.SKY_BTN: p.SKY_HOVER,
+                p.EVIL: p.EVIL_HOVER,
+                p.DANGER: p.DANGER_HOVER,
+                p.SEC_BTN: p.SEC_HOVER,
+                p.GHOST_BTN: p.GHOST_HOVER,
+                "#be185d": "#db2777",
+            }
+            for child in widget.winfo_children():
+                if isinstance(child, tk.Button) and child is not evil_toggle_btn and child not in preset_buttons.values():
+                    cur_bg = str(child.cget("bg")).lower()
+                    if cur_bg in hover_map:
+                        bind_button_hover(child, cur_bg, hover_map[cur_bg])
+                _attach_rooki_hovers(child)
+
         root.protocol("WM_DELETE_WINDOW", on_close)
+        _attach_rooki_hovers(root)
         refresh_windows()
         refresh_health()
         root.mainloop()

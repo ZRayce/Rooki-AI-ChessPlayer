@@ -122,7 +122,8 @@ class LipSyncTests(unittest.TestCase):
         self.assertEqual(sprite_key_for_emotion("amused", speaking=True, mouth="closed"), "idle")
         self.assertEqual(sprite_key_for_emotion("amused", speaking=True, mouth="half_open"), "mouth_half")
         self.assertEqual(sprite_key_for_emotion("amused", speaking=True, mouth="wide_open"), "happy")
-        self.assertEqual(sprite_key_for_emotion("smug", speaking=True, mouth="half_open"), "mouth_half")
+        self.assertEqual(sprite_key_for_emotion("smug", speaking=True, mouth="half_open"), "smug_half")
+        self.assertEqual(sprite_key_for_emotion("smug", speaking=True, mouth="wide_open"), "smug_talk")
         # Legacy mouth_open bool compatibility preserved
         self.assertEqual(sprite_key_for_emotion("amused", speaking=True, mouth_open=True), "happy")
 

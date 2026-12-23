@@ -15,7 +15,7 @@ from .core.event_bus import EventBus, EventKind, RookiEvent
 
 
 VALID_EXPRESSIONS = frozenset({
-    "idle", "happy", "smug", "surprised", "blink", "excited", "blush", "cry", "angry",
+    "idle", "happy", "smug", "surprised", "blink", "wink", "excited", "blush", "cry", "angry", "evil",
 })
 VALID_MOUTHS = frozenset({"closed", "half_open", "wide_open"})
 VALID_LOOK_TARGETS = frozenset({"camera", "board", "chat", "creator"})
@@ -37,10 +37,12 @@ _EXPRESSION_TO_OVERLAY: dict[str, tuple[str, str]] = {
     "smug": ("confident", "smug"),
     "surprised": ("surprised", "dramatic"),
     "blink": ("amused", "happy"),
+    "wink": ("wink", "wink"),
     "excited": ("excited", "excited"),
     "blush": ("shy", "shy"),
     "cry": ("disappointed", "heartbreak"),
     "angry": ("angry", "angry"),
+    "evil": ("smug", "confident"),
 }
 
 
